@@ -1,0 +1,174 @@
+# n3-ledger
+
+One Neo N3 account's history for a date range, one row per transaction: what moved, how much GAS was claimed,
+the fee this account actually paid and who paid it, and which rows were votes or claims. Then it checks the result
+against the chain: opening balance + every row = closing balance, per asset, or the run fails with exit code 1.
+
+```
+pip install git+https://github.com/apeirs/n3-ledger
+n3-ledger export NiD9ny9tc3e7BQMtbwexKbGK7caxMQ7v3p --from 2025-01-01 --to 2025-12-31 --csv 2025.csv
+```
+
+Public RPC only. No keys, no indexer, no dependencies beyond the Python standard library (3.10+).
+
+It is meant as an independent cross-check for a wallet or explorer export (for example before you file taxes),
+not as a replacement for Neon Wallet or an explorer.
+
+## Why
+
+A transfer list is not a ledger. Users who reconcile an N3 account from wallet or explorer exports report:
+
+- Rows missing depending on the chosen time window, found only by comparing with an explorer by hand
+  ([CityOfZion/neon-wallet-desktop#440](https://github.com/CityOfZion/neon-wallet-desktop/issues/440)).
+- Every row shows a network and system fee, whether this account paid it, someone else paid it, or it was already
+  shown on another row. Claims, votes and the GAS credited when NEO arrives all appear as plain transfers, and a
+  vote has empty From and To fields
+  ([CityOfZion/neon-wallet-desktop#451](https://github.com/CityOfZion/neon-wallet-desktop/issues/451)).
+
+The chain has the answers, but spread over several RPC calls. The fee a sender pays is burnt in the block's
+`OnPersist` step, so NeoGo's transfer log lists it with the **block** hash, not the transaction's. The GAS
+credited by NEO's reward distribution is a mint inside the same transaction. A vote moves no token at all, so a
+transfer list never shows it. `n3-ledger` puts those pieces back together, and then checks that nothing is missing
+with the account's balances before the first and after the last block.
+
+## Output (real, mainnet)
+
+```
+$ n3-ledger export NiD9ny9tc3e7BQMtbwexKbGK7caxMQ7v3p --from 2026-11-24 --to 2026-11-27 --csv ledger.csv
+n3-ledger NiD9ny9tc3e7BQMtbwexKbGK7caxMQ7v3p  2026-11-24 00:00:00Z .. 2026-11-27 23:59:59Z
+  blocks 15,151,511 .. 15,261,628, 2 row(s) from 9 transfer-log entries
+
+       block  time (UTC)            txid               kind        NEO  GAS claimed     fee paid  fee payer                           counterparty
+  15,201,398  2026-11-25 19:30:14Z  0x99e26b5a08…e713  transfer  +1903  +0.00052965            0  NiYfNbJXhHs9WvuP2PWR5RFR9VCjdGn69w  NiYfNbJXhHs9WvuP2PWR5RFR9VCjdGn69w
+  15,203,838  2026-11-25 21:37:27Z  0xd3c2736d05…e333  transfer   -467  +0.00464576  -0.01124309  self                                NXnGZLm1VzhioucDhx883jFPTn38biNEjW +4
+                                                               -131 NEO   NXnGZLm1VzhioucDhx883jFPTn38biNEjW
+                                                               -121 NEO   NWf1NLqnUEe55eq4TW3V1DwUhhhzJfrDTe
+                                                               -121 NEO   NRx5qBdLkemqmdsCSnxciC7icyJNKz3o9x
+                                                                -84 NEO   NffdFhB8mBQropzheq1nrxv5XEbXfsH9FE
+                                                                -10 NEO   NQ6D7uurJ7nrK4NSzV4A4iyezeCUtwQmqf
+
+  fees paid by this account 0.01124309 GAS, GAS claimed 0.00517541
+  [ok  ] fees: 1 fee burn(s) matched to 1 own transaction(s), sysfee + netfee exact
+  [ok  ] balance NEO: opening 1 + 1436 = closing 1437
+  [ok  ] balance GAS: opening 27.33331395 - 0.00606768 = closing 27.32724627
+  balances reconcile: opening + rows = closing for every asset
+```
+
+- `0x99e26b5a…`: 1,903 NEO arrived. Receiving NEO paid out 0.00052965 GAS of rewards to this account (a mint in
+  the same transaction). The fee was paid by the sender, so it is 0 here and the payer is named.
+- `0xd3c2736d…`: one transaction with five NEO payments. Sending NEO also paid out 0.00464576 GAS of rewards. This
+  account was the sender and paid sysfee 0.01079625 + netfee 0.00044684 = 0.01124309 GAS. The node logs that burn
+  under the block hash `0x0024dd47…`; `n3-ledger` finds the account's own transaction in that block and puts the
+  fee on its row.
+
+Claims and votes, from the same account in July:
+
+```
+       block  time (UTC)            txid               kind       NEO  GAS claimed     fee paid  fee payer  counterparty
+  11,772,507  2026-07-23 23:04:08Z  0xd4f419a8be…adab  claim        0  +0.07775854  -0.00253589  self       self-transfer
+  11,772,529  2026-07-23 23:05:18Z  0x24400b8429…aee4  vote         0  +0.00003304  -0.00138191  self       vote for 02946248f71bdf14933e6735da9867e81cc9eea0b5895329aa7f71e7745cf40659
+  11,790,348  2026-07-24 14:34:23Z  0xe716e7e927…4cf7  transfer  -431  +0.71280283  -0.00689019  self       NXnGZLm1VzhioucDhx883jFPTn38biNEjW +2
+  ...
+  [ok  ] fees: 3 fee burn(s) matched to 3 own transaction(s), sysfee + netfee exact
+  [ok  ] balance NEO: opening 1502 - 431 = closing 1071
+  [ok  ] balance GAS: opening 1.04394716 + 0.77978642 = closing 1.82373358
+```
+
+The vote moved no token, so a transfer list cannot show it. `n3-ledger` finds it through its fee burn and names
+the candidate from NEO's `Vote` event.
+
+Bigger accounts work the same way: a month of an account that sends many transactions (8,153 transfer-log
+entries, 2,331 own transactions, several in one block) reconciles in about 90 seconds on the public COZ nodes.
+
+### CSV
+
+```
+block,time_utc,txid,kind,NEO,GAS,gas_claimed,fee_paid_gas,fee_payer,fee_paid_by_this_account,transfers,notes
+15201398,2026-11-25 19:30:14Z,0x99e26b5a08fab7aa45bab67748779c025c36483711f7f87d8e88079e07e5e713,transfer,1903,0,0.00052965,0,NiYfNbJXhHs9WvuP2PWR5RFR9VCjdGn69w,no,NiYfNbJXhHs9WvuP2PWR5RFR9VCjdGn69w +1903 NEO,
+15203838,2026-11-25 21:37:27Z,0xd3c2736d0563e23b8dbeb05bd5112e5ff5b19a4f33ec09c76d49c61f23e7e333,transfer,-467,0,0.00464576,0.01124309,NiD9ny9tc3e7BQMtbwexKbGK7caxMQ7v3p,yes,NXnGZLm1VzhioucDhx883jFPTn38biNEjW -131 NEO; NWf1NLqnUEe55eq4TW3V1DwUhhhzJfrDTe -121 NEO; NRx5qBdLkemqmdsCSnxciC7icyJNKz3o9x -121 NEO; NffdFhB8mBQropzheq1nrxv5XEbXfsH9FE -84 NEO; NQ6D7uurJ7nrK4NSzV4A4iyezeCUtwQmqf -10 NEO,
+```
+
+One row per transaction, one column per token that moved. Amounts are exact decimals, never floats.
+
+- The token columns (`NEO`, `GAS`, …) hold transfers in minus transfers out, without fees and without claimed GAS.
+- `gas_claimed`: GAS rewards paid to this account in the transaction (manual claim, vote, or any NEO balance change).
+- `fee_paid_gas`: what this account paid for the transaction (system + network fee). It is 0 when someone else
+  sent the transaction; `fee_payer` then names who paid.
+- The account's GAS balance changed by `GAS + gas_claimed - fee_paid_gas` on that row.
+- `transfers` lists every payment of the row with its counterparty.
+
+`--json` writes the same rows plus opening and closing balances and the checks.
+
+### Kinds
+
+| kind       | meaning                                                                                       |
+|------------|-----------------------------------------------------------------------------------------------|
+| `transfer` | a token moved to or from another account (sent or received; the sign tells which)              |
+| `claim`    | only GAS rewards arrived, e.g. a 0-NEO transfer to yourself                                    |
+| `vote`     | the account voted (NEO `Vote` event); the candidate is in `notes`                              |
+| `fee-only` | the account sent a transaction that moved no token, or one that faulted (only the fee is charged) |
+| `other`    | anything else, e.g. committee/validator GAS rewards minted at block level (the txid column then holds the block hash), or a token minted to you |
+
+## Checks and exit codes
+
+- **fees**: the sum of this account's fee burns in each block must equal sysfee + netfee of the transactions it
+  sent in that block, and every transaction it sent must have a burn.
+- **balance**: for NEO, GAS and every token that moved, `balanceOf` after the block before the range plus the sum
+  of all rows must equal `balanceOf` after the last block (`invokefunctionhistoric`). A missing, duplicated or
+  altered row fails this check.
+
+Exit code 0: everything checked and reconciled. 1: a check failed; do not use the export as it is.
+2: an error, or some balances could not be checked on this node (the report says which; `--no-check` skips it).
+
+## How it works
+
+1. Find the first and last block of the date range (UTC; `--to` includes that whole day) by a batched search over
+   block headers.
+2. Read `getnep17transfers` in windows of at most 30 days and pages of 1,000 entries, the most the node returns
+   at once. A node that ignores the page parameter is refused rather than silently truncated.
+3. Entries whose "txhash" is the block hash are block-level: GAS burns are this account's fees, mints are block
+   rewards. For each block with a burn, `getblock` lists the account's own transactions with their sysfee and
+   netfee.
+4. `getrawtransaction` names the sender (fee payer) of every other transaction; `getapplicationlog` of the
+   account's own transactions finds votes and faulted transactions.
+5. `invokefunctionhistoric balanceOf` before and after the range checks the result.
+
+## Options
+
+```
+n3-ledger export ADDRESS --from YYYY-MM-DD --to YYYY-MM-DD [--csv FILE] [--json FILE]
+  ADDRESS          N… address or 0x script hash
+  --from, --to     UTC days (inclusive); full ISO times such as 2026-12-01T06:00Z also work
+  --rpc URL        RPC node (repeatable for failover); default: the public COZ mainnet nodes
+  --network        mainnet (default) or testnet
+  --no-check       skip the balance check
+  -q               no progress output on stderr
+```
+
+## Limits
+
+- The node must be a NeoGo node with the NEP-17 transfer log and historic state, like the public COZ nodes
+  (`mainnet1..5.neo.coz.io`). A C# node with the TokensTracker plugin does not log fee burns, so fees and
+  fee-only transactions cannot be found there; the run says so and fails the fee check instead of exporting
+  wrong fees. Public C# nodes also lack `invokefunctionhistoric`.
+- NEP-17 tokens only (NEO, GAS and any NEP-17 token). NEP-11 (NFT) transfers are not included.
+- A vote is recognized when this account sent the transaction. A vote signed by this account inside a
+  transaction someone else sent shows as a `claim`.
+- A token contract that was destroyed before the end of the range cannot be checked (`[skip]`, exit code 2).
+  One deployed after the start counts as an opening balance of 0.
+- Committee members get one block-reward row about every 21 blocks; a year is a long CSV.
+- `n3-ledger` reports what happened on chain. It does not give prices or tax advice.
+
+## Development
+
+```
+PYTHONPATH=src:tests python -m unittest discover -s tests -t . -v      # offline, recorded mainnet fixtures
+N3_LIVE=1 PYTHONPATH=src:tests python -m unittest tests.test_live -v   # against public mainnet RPC
+```
+
+The offline tests replay recorded mainnet answers, including versions altered to lose a claim, change an amount
+or drop a fee burn, which must fail. CI runs them on Python 3.10 to 3.14 and the live tests weekly.
+
+## License
+
+Apache-2.0

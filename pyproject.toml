@@ -1,0 +1,28 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "n3-ledger"
+version = "0.1.0"
+description = "Per-account Neo N3 ledger export: one row per transaction with fee payer, claimed GAS and votes, checked against historic balances"
+readme = "README.md"
+license = "Apache-2.0"
+requires-python = ">=3.10"
+authors = [{ name = "apeir" }]
+keywords = ["neo", "neo3", "n3", "ledger", "export", "csv", "tax", "accounting", "nep-17", "blockchain"]
+classifiers = [
+  "Programming Language :: Python :: 3",
+  "Environment :: Console",
+  "Topic :: Utilities",
+]
+dependencies = []
+
+[project.urls]
+Homepage = "https://github.com/apeirs/n3-ledger"
+
+[project.scripts]
+n3-ledger = "n3ledger.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
