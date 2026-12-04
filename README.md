@@ -97,7 +97,49 @@ One row per transaction, one column per token that moved. Amounts are exact deci
 - The account's GAS balance changed by `GAS + gas_claimed - fee_paid_gas` on that row.
 - `transfers` lists every payment of the row with its counterparty.
 
-`--json` writes the same rows plus opening and closing balances and the checks.
+`--json` writes the same rows, the events (below), opening and closing balances and the checks.
+
+### Event export (`--events FILE`)
+
+The same ledger, one line per event instead of one row per transaction, in the layout a user asked for in
+[CityOfZion/neon-wallet-desktop#451](https://github.com/CityOfZion/neon-wallet-desktop/issues/451): an explicit
+event name, From and To, no 0-token lines, and the fee listed once, only when this account paid it.
+
+```
+$ n3-ledger export NiD9ny9tc3e7BQMtbwexKbGK7caxMQ7v3p --from 2026-07-23 --to 2026-07-24 -q --events events.csv
+$ cat events.csv
+block,time_utc,txid,event,from,to,amount,asset,fee_gas,fee_paid_by,notes
+11772507,2026-07-23 23:04:08Z,0xd4f419a8be3357342b5f6d4b01f5ada3802c448e459b5c236c5643418302adab,GAS CLAIMED,NiD9ny9tc3e7BQMtbwexKbGK7caxMQ7v3p,NiD9ny9tc3e7BQMtbwexKbGK7caxMQ7v3p,0.07775854,GAS,0.00253589,NiD9ny9tc3e7BQMtbwexKbGK7caxMQ7v3p,
+11772529,2026-07-23 23:05:18Z,0x24400b8429ca4cfaad69d3ee489a2b605423a84986a1220e76178f3a87b5aee4,VOTE,NiD9ny9tc3e7BQMtbwexKbGK7caxMQ7v3p,NiD9ny9tc3e7BQMtbwexKbGK7caxMQ7v3p,0,,0.00138191,NiD9ny9tc3e7BQMtbwexKbGK7caxMQ7v3p,vote for 02946248f71bdf14933e6735da9867e81cc9eea0b5895329aa7f71e7745cf40659
+11772529,2026-07-23 23:05:18Z,0x24400b8429ca4cfaad69d3ee489a2b605423a84986a1220e76178f3a87b5aee4,GAS CREDITED,NiD9ny9tc3e7BQMtbwexKbGK7caxMQ7v3p,NiD9ny9tc3e7BQMtbwexKbGK7caxMQ7v3p,0.00003304,GAS,0,NiD9ny9tc3e7BQMtbwexKbGK7caxMQ7v3p,
+11790348,2026-07-24 14:34:23Z,0xe716e7e927ba81a3044dbbd0f1dadbce43b00c8a462c5156bf877b41138d4cf7,SENT,NiD9ny9tc3e7BQMtbwexKbGK7caxMQ7v3p,NXnGZLm1VzhioucDhx883jFPTn38biNEjW,-136,NEO,0.00689019,NiD9ny9tc3e7BQMtbwexKbGK7caxMQ7v3p,
+11790348,2026-07-24 14:34:23Z,0xe716e7e927ba81a3044dbbd0f1dadbce43b00c8a462c5156bf877b41138d4cf7,SENT,NiD9ny9tc3e7BQMtbwexKbGK7caxMQ7v3p,NRx5qBdLkemqmdsCSnxciC7icyJNKz3o9x,-115,NEO,0,NiD9ny9tc3e7BQMtbwexKbGK7caxMQ7v3p,
+11790348,2026-07-24 14:34:23Z,0xe716e7e927ba81a3044dbbd0f1dadbce43b00c8a462c5156bf877b41138d4cf7,SENT,NiD9ny9tc3e7BQMtbwexKbGK7caxMQ7v3p,NQ6D7uurJ7nrK4NSzV4A4iyezeCUtwQmqf,-180,NEO,0,NiD9ny9tc3e7BQMtbwexKbGK7caxMQ7v3p,
+11790348,2026-07-24 14:34:23Z,0xe716e7e927ba81a3044dbbd0f1dadbce43b00c8a462c5156bf877b41138d4cf7,GAS CREDITED,NiD9ny9tc3e7BQMtbwexKbGK7caxMQ7v3p,NiD9ny9tc3e7BQMtbwexKbGK7caxMQ7v3p,0.71280283,GAS,0,NiD9ny9tc3e7BQMtbwexKbGK7caxMQ7v3p,
+```
+
+Receiving NEO (`0x99e26b5a…`, November) gives two lines, both with fee 0 and the sender named as the payer:
+
+```
+15201398,2026-11-25 19:30:14Z,0x99e26b5a08fab7aa45bab67748779c025c36483711f7f87d8e88079e07e5e713,RECEIVED,NiYfNbJXhHs9WvuP2PWR5RFR9VCjdGn69w,NiD9ny9tc3e7BQMtbwexKbGK7caxMQ7v3p,1903,NEO,0,NiYfNbJXhHs9WvuP2PWR5RFR9VCjdGn69w,
+15201398,2026-11-25 19:30:14Z,0x99e26b5a08fab7aa45bab67748779c025c36483711f7f87d8e88079e07e5e713,GAS CREDITED,NiD9ny9tc3e7BQMtbwexKbGK7caxMQ7v3p,NiD9ny9tc3e7BQMtbwexKbGK7caxMQ7v3p,0.00052965,GAS,0,NiYfNbJXhHs9WvuP2PWR5RFR9VCjdGn69w,
+```
+
+| event          | meaning                                                                                          |
+|----------------|--------------------------------------------------------------------------------------------------|
+| `SENT`         | a token left this account (`amount` negative); one line per payment                              |
+| `RECEIVED`     | a token arrived (`amount` positive)                                                              |
+| `GAS CLAIMED`  | this account sent a claim (a 0-NEO transfer to itself); the GAS it got                            |
+| `GAS CREDITED` | GAS rewards that came with something else: NEO sent or received, a vote                          |
+| `VOTE`         | this account voted; `amount` 0, the candidate in `notes`, then a `GAS CREDITED` line             |
+| `FEE`          | this account sent a transaction that moved no token, or one that faulted: only the fee            |
+| `BLOCK REWARD` | committee/validator GAS minted at block level (`txid` is the block hash)                          |
+
+- `fee_gas` is on the first line of a transaction this account sent and 0 on every other line, so summing the
+  column gives the fees paid exactly once. `fee_paid_by` names the transaction's sender on every line; when it is
+  not this account, the fee was charged elsewhere.
+- Every amount and fee of the ledger appears exactly once, so the events carry the same balance check: for each
+  token, opening + sum(`amount`) (minus sum(`fee_gas`) for GAS) = closing.
 
 ### Kinds
 
@@ -136,9 +178,12 @@ Exit code 0: everything checked and reconciled. 1: a check failed; do not use th
 ## Options
 
 ```
-n3-ledger export ADDRESS --from YYYY-MM-DD --to YYYY-MM-DD [--csv FILE] [--json FILE]
+n3-ledger export ADDRESS --from YYYY-MM-DD --to YYYY-MM-DD [--csv FILE] [--events FILE] [--json FILE]
   ADDRESS          N… address or 0x script hash
   --from, --to     UTC days (inclusive); full ISO times such as 2026-12-01T06:00Z also work
+  --csv FILE       one row per transaction
+  --events FILE    one line per event (SENT, RECEIVED, GAS CLAIMED, GAS CREDITED, VOTE, FEE, BLOCK REWARD)
+  --json FILE      rows, events, opening/closing balances and checks
   --rpc URL        RPC node (repeatable for failover); default: the public COZ mainnet nodes
   --network        mainnet (default) or testnet
   --no-check       skip the balance check

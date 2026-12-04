@@ -3,9 +3,9 @@
 import os
 import unittest
 
-from helpers import ME, PAYOUT, RECEIPT, VOTE
+from helpers import CLAIM, ME, PAYOUT, RECEIPT, VOTE
 
-from n3ledger.ledger import GAS, NEO, build
+from n3ledger.ledger import GAS, NEO, build, events
 from n3ledger.rpc import Rpc
 
 LIVE = os.environ.get("N3_LIVE") == "1"
@@ -31,6 +31,12 @@ class LiveTests(unittest.TestCase):
         self.assertTrue(led.verified(), led.checks)
         vote = [r for r in led.rows if r.txid == VOTE][0]
         self.assertEqual((vote.kind, vote.fee, vote.net(GAS)), ("vote", 138191, 3304 - 138191))
+
+    def test_events_claim_and_vote(self):
+        led = build(self.rpc, ME, "2026-07-23", "2026-07-23")
+        self.assertTrue(led.verified(), led.checks)
+        ev = [(e.event, e.amount, e.fee) for e in events(led) if e.txid == VOTE or e.txid.startswith(CLAIM)]
+        self.assertEqual(ev, [("GAS CLAIMED", 7775854, 253589), ("VOTE", 0, 138191), ("GAS CREDITED", 3304, 0)])
 
     def test_month_with_30_day_windows(self):
         led = build(self.rpc, ME, "2026-07-01", "2026-09-30")

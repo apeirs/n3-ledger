@@ -312,6 +312,63 @@ def build(rpc: Any, ref: str, start: str, end: str, check: bool = True,
     return led
 
 
+@dataclass
+class Event:
+    """One line of the event export: what happened to the account, as a user would name it."""
+
+    block: int
+    time: int  # ms
+    txid: str
+    event: str  # SENT, RECEIVED, GAS CLAIMED, GAS CREDITED, VOTE, FEE, BLOCK REWARD
+    sender: str  # "from"
+    receiver: str  # "to"
+    amount: int  # signed: + in, - out, 0 for VOTE and FEE
+    asset: str | None  # asset hash; None for VOTE and FEE
+    fee: int = 0  # GAS this account paid; on one line per transaction only
+    fee_paid_by: str = ""  # the transaction's sender; "" for block-level lines
+    notes: str = ""
+
+
+def events(led: Ledger) -> list[Event]:
+    """The rows split into one line per event (CityOfZion/neon-wallet-desktop#451):
+
+    no 0-token lines, the fee once per transaction and only when this account paid it (on the first line), claimed
+    GAS as its own line: GAS CLAIMED when this account sent a claim, GAS CREDITED when it came with something else.
+    Every token amount and fee of the rows appears exactly once, so the events reconcile like the rows."""
+    me = led.address
+    out: list[Event] = []
+    for r in led.rows:
+        ev: list[Event] = []
+
+        def add(name: str, frm: str, to: str, amount: int, asset: str | None) -> None:
+            ev.append(Event(r.block, r.time, r.txid, name, frm, to, amount, asset, fee_paid_by=r.fee_payer or ""))
+
+        if r.fee_payer is None:  # block-level: committee/validator rewards, token mints or burns
+            for a, v in r.deltas.items():
+                if v:
+                    name = "BLOCK REWARD" if a == GAS and v > 0 else ("RECEIVED" if v > 0 else "SENT")
+                    add(name, "(block)" if v > 0 else me, me if v > 0 else "(block)", v, a)
+        else:
+            own = r.fee_payer == me
+            claim = r.claimed
+            if r.kind == "vote":
+                add("VOTE", me, me, 0, None)
+            elif r.kind == "claim" and own:
+                add("GAS CLAIMED", me, me, claim, GAS)
+                claim = 0
+            for a, v, c in sorted(r.legs, key=lambda leg: leg[1] > 0):  # sent before received
+                add("SENT" if v < 0 else "RECEIVED", me if v < 0 else c, c if v < 0 else me, v, a)
+            if claim:
+                add("GAS CREDITED", me, me, claim, GAS)
+            if own and not ev:
+                add("FEE", me, "", 0, None)
+        if ev:
+            ev[0].fee = r.fee
+            ev[0].notes = "; ".join(n for n in r.notes if n != "self-transfer")
+        out += ev
+    return out
+
+
 def to_pubkey(b64: str) -> str:
     return base64.b64decode(b64).hex()
 

@@ -10,7 +10,7 @@ from typing import Any
 
 from . import __version__
 from .codec import format_amount
-from .ledger import Ledger, LedgerError, Row, build
+from .ledger import Ledger, LedgerError, Row, build, events
 from .rpc import RecordingRpc, ReplayRpc, Rpc, RpcError
 from .timefind import when
 
@@ -71,6 +71,22 @@ def ledger_dict(led: Ledger) -> dict[str, Any]:
             }
             for r in led.rows
         ],
+        "events": [
+            {
+                "block": e.block,
+                "time": when(e.time),
+                "txid": e.txid,
+                "event": e.event,
+                "from": e.sender,
+                "to": e.receiver,
+                "amount": led.assets[e.asset].fmt(e.amount) if e.asset else "0",
+                "asset": led.assets[e.asset].symbol if e.asset else "",
+                "fee_gas": _gas(e.fee),
+                "fee_paid_by": e.fee_paid_by,
+                "notes": e.notes,
+            }
+            for e in events(led)
+        ],
         "checks": [{"name": c.name, "ok": c.ok, "detail": c.detail} for c in led.checks],
     }
 
@@ -90,6 +106,21 @@ def write_csv(led: Ledger, path: str) -> None:
                 "; ".join(f"{c} {_signed(led.assets[a].fmt(v))} {led.assets[a].symbol}" for a, v, c in r.legs),
                 "; ".join(r.notes),
             ])
+
+
+EVENT_COLUMNS = ["block", "time_utc", "txid", "event", "from", "to", "amount", "asset", "fee_gas", "fee_paid_by",
+                 "notes"]
+
+
+def write_events_csv(led: Ledger, path: str) -> None:
+    """One line per event (SENT, RECEIVED, GAS CLAIMED, GAS CREDITED, VOTE, FEE, BLOCK REWARD)."""
+    with open(path, "w", newline="", encoding="utf-8") as fh:
+        w = csv.writer(fh)
+        w.writerow(EVENT_COLUMNS)
+        for e in events(led):
+            a = led.assets.get(e.asset) if e.asset else None
+            w.writerow([e.block, when(e.time), e.txid, e.event, e.sender, e.receiver,
+                        a.fmt(e.amount) if a else "0", a.symbol if a else "", _gas(e.fee), e.fee_paid_by, e.notes])
 
 
 def print_ledger(led: Ledger, out: Any = None) -> None:
@@ -158,6 +189,9 @@ def cmd_export(args: argparse.Namespace) -> int:
     if args.csv:
         write_csv(led, args.csv)
         progress(f"wrote {args.csv}")
+    if args.events:
+        write_events_csv(led, args.events)
+        progress(f"wrote {args.events}")
     if args.json:
         with open(args.json, "w", encoding="utf-8") as fh:
             json.dump(ledger_dict(led), fh, indent=1)
@@ -183,6 +217,9 @@ def main(argv: list[str] | None = None) -> int:
     ex.add_argument("--from", dest="start", required=True, help="first day, YYYY-MM-DD (UTC)")
     ex.add_argument("--to", dest="end", required=True, help="last day, YYYY-MM-DD (UTC, inclusive)")
     ex.add_argument("--csv", help="write rows to this CSV file")
+    ex.add_argument("--events", metavar="FILE", help="write one line per event (SENT, RECEIVED, GAS CLAIMED, "
+                    "GAS CREDITED, VOTE, FEE) to this CSV file; fees only on the line of a transaction this "
+                    "account paid for")
     ex.add_argument("--json", help="write rows, balances and checks to this JSON file")
     ex.add_argument("--no-check", action="store_true", help="skip the opening/closing balance check")
     ex.add_argument("--network", default="mainnet", help="mainnet (default) or testnet")

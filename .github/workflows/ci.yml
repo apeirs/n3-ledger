@@ -31,10 +31,13 @@ jobs:
           python -m pip install .
           n3-ledger --version
           n3-ledger export NiD9ny9tc3e7BQMtbwexKbGK7caxMQ7v3p --from 2026-11-24 --to 2026-11-27 -q \
-            --replay tests/fixtures/accept-1124-1127.json --csv ledger.csv > ledger.txt
+            --replay tests/fixtures/accept-1124-1127.json --csv ledger.csv --events events.csv > ledger.txt
           cat ledger.txt
           grep -q "balances reconcile" ledger.txt
           grep -q "0xd3c2736d0563e23b8dbeb05bd5112e5ff5b19a4f33ec09c76d49c61f23e7e333,transfer,-467,0,0.00464576,0.01124309" ledger.csv
+          cat events.csv
+          grep -q "0xd3c2736d0563e23b8dbeb05bd5112e5ff5b19a4f33ec09c76d49c61f23e7e333,SENT,NiD9ny9tc3e7BQMtbwexKbGK7caxMQ7v3p,NXnGZLm1VzhioucDhx883jFPTn38biNEjW,-131,NEO,0.01124309," events.csv
+          grep -q "0x99e26b5a08fab7aa45bab67748779c025c36483711f7f87d8e88079e07e5e713,GAS CREDITED,NiD9ny9tc3e7BQMtbwexKbGK7caxMQ7v3p,NiD9ny9tc3e7BQMtbwexKbGK7caxMQ7v3p,0.00052965,GAS,0,NiYfNbJXhHs9WvuP2PWR5RFR9VCjdGn69w," events.csv
           # a tampered fixture must fail with exit code 1
           sed 's/"amount": "84"/"amount": "85"/' tests/fixtures/accept-1124-1127.json > bad.json
           set +e
