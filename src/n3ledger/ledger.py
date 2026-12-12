@@ -157,7 +157,9 @@ def _balances(rpc: Any, height: int, address: str, assets: list[str], opening: b
         res = [exc] * len(assets)
     out: dict[str, int | str] = {}
     for a, r in zip(assets, res):
-        if isinstance(r, RpcError):
+        if isinstance(r, RpcError) and r.code == -32601:
+            out[a] = "this node has no invokefunctionhistoric, which only NeoGo serves; use a NeoGo node such as the default"
+        elif isinstance(r, RpcError):
             out[a] = f"invokefunctionhistoric failed: {r}"
         elif r.get("state") != "HALT" or not r.get("stack"):
             exc = str(r.get("exception"))

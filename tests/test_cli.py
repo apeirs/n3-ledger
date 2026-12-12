@@ -76,6 +76,10 @@ class CliTests(unittest.TestCase):
         code, out, _err = export(CSHARP)
         self.assertEqual(code, 1)
         self.assertIn("[FAIL] fees", out)
+        # neo-cli 3.10.2 answers invokefunctionhistoric with -32601 and a .NET stack trace: say what is missing instead
+        self.assertIn("[skip] balance NEO: not verifiable on this node (this node has no invokefunctionhistoric, "
+                      "which only NeoGo serves", out)
+        self.assertNotIn("ProcessRequestAsync", out)
 
     def test_unverifiable_exits_2_unless_no_check(self):
         t = tape(ACCEPT[0])

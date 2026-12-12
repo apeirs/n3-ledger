@@ -1,8 +1,10 @@
 # n3-ledger
 
-One Neo N3 account's history for a date range, one row per transaction: what moved, how much GAS was claimed,
-the fee this account actually paid and who paid it, and which rows were votes or claims. Then it checks the result
-against the chain: opening balance + every row = closing balance, per asset, or the run fails with exit code 1.
+One Neo N3 account's NEP-17 history for a date range, one row per transaction: what moved, how much GAS was
+claimed, the fee this account actually paid and who paid it, and which rows were votes or claims. Then it checks
+the result against the chain: opening balance + every row = closing balance, per asset, or the run fails with exit
+code 1. It needs a NeoGo node (the default public COZ nodes are); see
+[Requirements and limitations](#requirements-and-limitations).
 
 ```
 pip install git+https://github.com/apeirs/n3-ledger
@@ -147,7 +149,7 @@ Exporting from a wallet, then finding by hand which transactions it left out, is
 [CityOfZion/neon-wallet-desktop#440](https://github.com/CityOfZion/neon-wallet-desktop/issues/440) describes:
 "The empty lines were put there manually by me whenever I found a transaction in dora that wasn't in the export."
 `--compare` does that comparison. Give it the CSV that Neon Wallet's "Export CSV" saved, and the same account and
-dates: every transaction and token is compared with the chain, as the change of this account's balance (fees
+dates: every NEP-17 transaction and token is compared with the chain, as the change of this account's balance (fees
 aside). The run fails with exit code 1 if anything is missing, extra or different.
 
 Neon Wallet's export of this account for 2026, fetched on 2026-12-12 from the endpoint the wallet uses
@@ -204,9 +206,11 @@ their senders.
   sent in that block, and every transaction it sent must have a burn.
 - **balance**: for NEO, GAS and every token that moved, `balanceOf` after the block before the range plus the sum
   of all rows must equal `balanceOf` after the last block (`invokefunctionhistoric`). A missing, duplicated or
-  altered row fails this check.
+  altered amount changes that sum and fails this check, unless another error cancels it exactly. A row that
+  changes no balance is not covered by it.
 
-- **compare** (with `--compare FILE`): every transaction and token amount of the wallet export equals the chain.
+- **compare** (with `--compare FILE`): every NEP-17 transaction and token amount of the wallet export equals the
+  chain (NEP-11 lines are counted, not compared).
 
 Exit code 0: everything checked and reconciled. 1: a check failed; do not use the export as it is.
 2: an error, or some balances could not be checked on this node (the report says which; `--no-check` skips it).
@@ -239,6 +243,22 @@ n3-ledger export ADDRESS --from YYYY-MM-DD --to YYYY-MM-DD [--csv FILE] [--event
   --no-check       skip the balance check
   -q               no progress output on stderr
 ```
+
+## Requirements and limitations
+
+Run on mainnet on 2026-12-12, same account and dates (`NiD9ny9t…`, 2026-11-24..27) on NeoGo 0.124.0
+(`mainnet1.neo.coz.io`) and C# neo-cli 3.10.2 with TokensTracker (`seed1.neo.org:10332`):
+
+| Step | RPC method | NeoGo 0.124.0 | neo-cli 3.10.2 |
+|---|---|---|---|
+| block range | `getblockcount`, `getblockhash`, `getblockheader` | works | works |
+| transfer log | `getnep17transfers` (with a page number) | works | works below 1,000 entries per 30-day window; above that it ignores the page and the run stops: `the node ignores the page parameter …` (busy account `NdJbpKzs…`, 2026-12-01..02, exit 2) |
+| fees | fee burns in the transfer log, `getblock` | works (`1 fee burn(s) matched`) | `[FAIL] fees`: the TokensTracker log has no fee burns, so the run says so instead of exporting wrong fees (exit 1) |
+| fee payer, votes, faults | `getrawtransaction`, `getapplicationlog` | works | works |
+| balance check | `invokefunctionhistoric balanceOf` | works (`balances reconcile`) | `[skip] … this node has no invokefunctionhistoric, which only NeoGo serves` (0.3.0 printed the node's stack trace) |
+
+So on neo-cli the run never claims a reconciled ledger: it exits 1 or 2. `tests/fixtures/csharp-1124-1127.json`
+holds the recorded neo-cli answers.
 
 ## Limits
 
