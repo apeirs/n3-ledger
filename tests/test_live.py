@@ -3,7 +3,9 @@
 import os
 import unittest
 
-from helpers import CLAIM, ME, PAYOUT, RECEIPT, VOTE
+from helpers import CLAIM, FIX, ME, PAYOUT, RECEIPT, VOTE
+
+from n3ledger.compare import compare
 
 from n3ledger.ledger import GAS, NEO, build, events
 from n3ledger.rpc import Rpc
@@ -42,6 +44,12 @@ class LiveTests(unittest.TestCase):
         led = build(self.rpc, ME, "2026-07-01", "2026-09-30")
         self.assertTrue(led.verified(), led.checks)
         self.assertEqual(sum(1 for r in led.rows if r.fee_payer == ME), 8)
+
+    def test_compare_real_neon_export(self):
+        led = build(self.rpc, ME, "2026-11-24", "2026-11-27")
+        cmp = compare(led, os.path.join(FIX, "neon-1124-1127.csv"))
+        self.assertEqual(cmp.diffs, [])
+        self.assertTrue(led.verified(), led.checks)
 
 
 if __name__ == "__main__":

@@ -141,6 +141,53 @@ Receiving NEO (`0x99e26b5a…`, November) gives two lines, both with fee 0 and t
 - Every amount and fee of the ledger appears exactly once, so the events carry the same balance check: for each
   token, opening + sum(`amount`) (minus sum(`fee_gas`) for GAS) = closing.
 
+### Check a wallet export (`--compare FILE`)
+
+Exporting from a wallet, then finding by hand which transactions it left out, is what
+[CityOfZion/neon-wallet-desktop#440](https://github.com/CityOfZion/neon-wallet-desktop/issues/440) describes:
+"The empty lines were put there manually by me whenever I found a transaction in dora that wasn't in the export."
+`--compare` does that comparison. Give it the CSV that Neon Wallet's "Export CSV" saved, and the same account and
+dates: every transaction and token is compared with the chain, as the change of this account's balance (fees
+aside). The run fails with exit code 1 if anything is missing, extra or different.
+
+Neon Wallet's export of this account for 2026, fetched on 2026-12-12 from the endpoint the wallet uses
+(`api.coz.io/api/v2/unified/activity-history-csv`):
+
+```
+$ n3-ledger export NiD9ny9tc3e7BQMtbwexKbGK7caxMQ7v3p --from 2026-01-01 --to 2026-12-11 -q --compare neon-2026.csv
+n3-ledger NiD9ny9tc3e7BQMtbwexKbGK7caxMQ7v3p  2026-01-01 00:00:00Z .. 2026-12-11 23:59:59Z
+  blocks 8,607,569 .. 15,643,148, 18 row(s) from 66 transfer-log entries
+  ...
+  compared with neon-2026.csv: 53 line(s), 18 transaction(s)
+         block  time (UTC)            txid                                                                asset      chain  export
+    13,839,237  2026-10-06 23:05:36Z  0x4c54c75efad0aef3bd972748709bf4cc256e2891badc397ca1027a30ff1bd0b8  ngasx.com   +330       0  differs
+  the export shows a network + system fee on 53 line(s); this account paid 0.07752984 GAS of it, once per transaction; 5 transaction(s) (0.3159294 GAS) were paid by their sender, not by this account
+  [ok  ] fees: 13 fee burn(s) matched to 13 own transaction(s), sysfee + netfee exact
+  [ok  ] balance NEO: opening 0 + 947 = closing 947
+  [ok  ] balance GAS: opening 0 + 27.94856135 = closing 27.94856135
+  [ok  ] balance ngasx.com: opening 0 + 330 = closing 330
+  [FAIL] compare: 0 transaction(s) of the chain missing from the export, 1 with a different amount, 0 in the export but not in the ledger
+  balances reconcile: opening + rows = closing for every asset
+error: neon-2026.csv differs from the chain (see above)
+```
+
+All 18 transactions are in the export, but the line for `0x4c54c75e…` stops after the System fee column (6 of 13
+fields), so the 330 tokens this account received there are not in it. The chain side reconciles, so the
+difference is in the export. The fee line answers
+[#451](https://github.com/CityOfZion/neon-wallet-desktop/issues/451): of the fees the export shows on every line,
+0.07752984 GAS was paid by this account (once per transaction), and 0.3159294 GAS on 5 transactions was paid by
+their senders.
+
+- `missing`: on chain, not in the export. `differs`: in both, with another amount for that token.
+  `extra`: in the export, not on chain in this range (`outside --from/--to` when its date is outside the range).
+- The comparison is per transaction and token, so a missing line inside a transaction (for example the GAS
+  credited with a NEO transfer) shows too, not only whole missing transactions.
+- Neon takes the dates in your local time zone; pass the same span, e.g. `--from 2025-01-01T00:00+01:00
+  --to 2025-12-31T23:59:59+01:00`.
+- Committee/validator block rewards are not in Neon's export; they are summed into one `missing` line (each one is
+  in `--json`). NEP-11 lines (with a Token ID) are counted but not compared.
+- `--json` adds a `compare` section with every difference.
+
 ### Kinds
 
 | kind       | meaning                                                                                       |
@@ -158,6 +205,8 @@ Receiving NEO (`0x99e26b5a…`, November) gives two lines, both with fee 0 and t
 - **balance**: for NEO, GAS and every token that moved, `balanceOf` after the block before the range plus the sum
   of all rows must equal `balanceOf` after the last block (`invokefunctionhistoric`). A missing, duplicated or
   altered row fails this check.
+
+- **compare** (with `--compare FILE`): every transaction and token amount of the wallet export equals the chain.
 
 Exit code 0: everything checked and reconciled. 1: a check failed; do not use the export as it is.
 2: an error, or some balances could not be checked on this node (the report says which; `--no-check` skips it).
@@ -178,12 +227,13 @@ Exit code 0: everything checked and reconciled. 1: a check failed; do not use th
 ## Options
 
 ```
-n3-ledger export ADDRESS --from YYYY-MM-DD --to YYYY-MM-DD [--csv FILE] [--events FILE] [--json FILE]
+n3-ledger export ADDRESS --from YYYY-MM-DD --to YYYY-MM-DD [--csv FILE] [--events FILE] [--json FILE] [--compare FILE]
   ADDRESS          N… address or 0x script hash
   --from, --to     UTC days (inclusive); full ISO times such as 2026-12-01T06:00Z also work
   --csv FILE       one row per transaction
   --events FILE    one line per event (SENT, RECEIVED, GAS CLAIMED, GAS CREDITED, VOTE, FEE, BLOCK REWARD)
   --json FILE      rows, events, opening/closing balances and checks
+  --compare FILE   check a Neon Wallet CSV export of the same account and dates against the chain
   --rpc URL        RPC node (repeatable for failover); default: the public COZ mainnet nodes
   --network        mainnet (default) or testnet
   --no-check       skip the balance check

@@ -38,6 +38,15 @@ jobs:
           cat events.csv
           grep -q "0xd3c2736d0563e23b8dbeb05bd5112e5ff5b19a4f33ec09c76d49c61f23e7e333,SENT,NiD9ny9tc3e7BQMtbwexKbGK7caxMQ7v3p,NXnGZLm1VzhioucDhx883jFPTn38biNEjW,-131,NEO,0.01124309," events.csv
           grep -q "0x99e26b5a08fab7aa45bab67748779c025c36483711f7f87d8e88079e07e5e713,GAS CREDITED,NiD9ny9tc3e7BQMtbwexKbGK7caxMQ7v3p,NiD9ny9tc3e7BQMtbwexKbGK7caxMQ7v3p,0.00052965,GAS,0,NiYfNbJXhHs9WvuP2PWR5RFR9VCjdGn69w," events.csv
+          # a real Neon Wallet export of the same dates matches; one with a dropped line fails with exit code 1
+          n3-ledger export NiD9ny9tc3e7BQMtbwexKbGK7caxMQ7v3p --from 2026-11-24 --to 2026-11-27 -q \
+            --replay tests/fixtures/accept-1124-1127.json --compare tests/fixtures/neon-1124-1127.csv | grep -q "\[ok  \] compare"
+          grep -v ";NQ6D7uurJ7nrK4NSzV4A4iyezeCUtwQmqf;10;" tests/fixtures/neon-1124-1127.csv > short.csv
+          set +e
+          n3-ledger export NiD9ny9tc3e7BQMtbwexKbGK7caxMQ7v3p --from 2026-11-24 --to 2026-11-27 -q \
+            --replay tests/fixtures/accept-1124-1127.json --compare short.csv
+          test $? -eq 1 || exit 1
+          set -e
           # a tampered fixture must fail with exit code 1
           sed 's/"amount": "84"/"amount": "85"/' tests/fixtures/accept-1124-1127.json > bad.json
           set +e

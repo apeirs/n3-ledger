@@ -10,6 +10,7 @@ from typing import Any
 
 from . import __version__
 from .codec import format_amount
+from .compare import Comparison, compare
 from .ledger import Ledger, LedgerError, Row, build, events
 from .rpc import RecordingRpc, ReplayRpc, Rpc, RpcError
 from .timefind import when
@@ -37,7 +38,7 @@ def _payer(r: Row, led: Ledger) -> str:
     return "self" if r.fee_payer == led.address else r.fee_payer
 
 
-def ledger_dict(led: Ledger) -> dict[str, Any]:
+def ledger_dict(led: Ledger, cmp: Comparison | None = None) -> dict[str, Any]:
     def amounts(d: dict[str, int]) -> dict[str, str]:
         return {led.assets[a].symbol: led.assets[a].fmt(v) for a, v in d.items()}
 
@@ -88,6 +89,12 @@ def ledger_dict(led: Ledger) -> dict[str, Any]:
             for e in events(led)
         ],
         "checks": [{"name": c.name, "ok": c.ok, "detail": c.detail} for c in led.checks],
+        **({"compare": {
+            "file": cmp.path,
+            "differences": [{"txid": d.txid, "block": d.block, "time": d.time, "asset": d.symbol, "what": d.what,
+                             "chain": str(d.chain), "export": str(d.export), "note": d.note} for d in cmp.diffs],
+            "fee_differences": cmp.fee_diffs,
+        }} if cmp else {}),
     }
 
 
@@ -123,7 +130,35 @@ def write_events_csv(led: Ledger, path: str) -> None:
                         a.fmt(e.amount) if a else "0", a.symbol if a else "", _gas(e.fee), e.fee_paid_by, e.notes])
 
 
-def print_ledger(led: Ledger, out: Any = None) -> None:
+def print_comparison(cmp: Comparison, out: Any = None) -> None:
+    p = lambda s="": print(s, file=out or sys.stdout)  # noqa: E731
+    p(f"  compared with {cmp.path}: {cmp.lines} line(s), {cmp.txids} transaction(s)"
+      + (f", {cmp.nep11} NEP-11 line(s) not compared" if cmp.nep11 else ""))
+    block = [d for d in cmp.diffs if d.note == "block-level"]
+    listed = [d for d in cmp.diffs if d.note != "block-level"]
+    if listed:
+        heads = ["block", "time (UTC)", "txid", "asset", "chain", "export", ""]
+        table = [[f"{d.block:,}" if d.block else "", d.time, d.txid, d.symbol, _signed(f"{d.chain.normalize():f}"),
+                  _signed(f"{d.export.normalize():f}"), " ".join(x for x in (d.what, d.note) if x)] for d in listed]
+        widths = [max(len(str(x)) for x in col) for col in zip(heads, *table)]
+        for line in [heads] + table:
+            p("    " + "  ".join(str(x).rjust(w) if j in (0, 4, 5) else str(x).ljust(w)
+                                for j, (x, w) in enumerate(zip(line, widths))).rstrip())
+    for sym in sorted({d.symbol for d in block}):
+        bs = [d for d in block if d.symbol == sym]
+        total = _signed(f"{sum(d.chain for d in bs).normalize():f}")
+        p(f"    missing: {len(bs)} block-level reward(s) or mint(s) of {sym}, {total} in total "
+          f"(blocks {bs[0].block:,} .. {bs[-1].block:,}; listed in --json)")
+    for f in cmp.fee_diffs:
+        p(f"    fee differs: {f}")
+    if cmp.fee_lines:
+        p(f"  the export shows a network + system fee on {cmp.fee_lines} line(s); this account paid "
+          f"{cmp.own_fees.normalize():f} GAS of it, once per transaction"
+          + (f"; {cmp.other_fee_tx} transaction(s) ({cmp.other_fees.normalize():f} GAS) were paid by their sender, "
+             f"not by this account" if cmp.other_fee_tx else ""))
+
+
+def print_ledger(led: Ledger, out: Any = None, cmp: Comparison | None = None) -> None:
     out = out or sys.stdout
     p = lambda s="": print(s, file=out)  # noqa: E731
     p(f"n3-ledger {led.address}  {when(led.lo_ms)} .. {when(led.hi_ms)}")
@@ -160,10 +195,14 @@ def print_ledger(led: Ledger, out: Any = None) -> None:
         fees = sum(r.fee for r in led.rows)
         claims = sum(r.claimed for r in led.rows)
         p(f"  fees paid by this account {_gas(fees)} GAS, GAS claimed {_gas(claims)}")
+    if cmp:
+        p()
+        print_comparison(cmp, out)
     for c in led.checks:
         mark = {True: "ok  ", False: "FAIL", None: "skip"}[c.ok]
         p(f"  [{mark}] {c.name}: {c.detail}")
-    if led.checks and led.ok() and any(c.name.startswith("balance") for c in led.checks) and led.verified():
+    own = [c for c in led.checks if c.name != "compare"]
+    if own and all(c.ok for c in own) and any(c.name.startswith("balance") for c in own):
         p("  balances reconcile: opening + rows = closing for every asset")
 
 
@@ -186,6 +225,13 @@ def cmd_export(args: argparse.Namespace) -> int:
     finally:
         if args.record and isinstance(rpc, RecordingRpc):
             rpc.save(args.record)
+    cmp = None
+    if args.compare:
+        try:
+            cmp = compare(led, args.compare)
+        except (OSError, ValueError) as exc:
+            _stderr(f"error: {exc}")
+            return EXIT_ERROR
     if args.csv:
         write_csv(led, args.csv)
         progress(f"wrote {args.csv}")
@@ -194,12 +240,16 @@ def cmd_export(args: argparse.Namespace) -> int:
         progress(f"wrote {args.events}")
     if args.json:
         with open(args.json, "w", encoding="utf-8") as fh:
-            json.dump(ledger_dict(led), fh, indent=1)
+            json.dump(ledger_dict(led, cmp), fh, indent=1)
             fh.write("\n")
         progress(f"wrote {args.json}")
-    print_ledger(led)
-    if not led.ok():
+    print_ledger(led, cmp=cmp)
+    if cmp and (cmp.diffs or cmp.fee_diffs):
+        _stderr(f"error: {args.compare} differs from the chain (see above)")
+    if not all(c.ok is not False for c in led.checks if c.name != "compare"):
         _stderr("error: the ledger does not reconcile with the chain; do not use it as-is (see [FAIL] above)")
+        return EXIT_CHECK_FAILED
+    if not led.ok():
         return EXIT_CHECK_FAILED
     if not args.no_check and not led.verified():
         _stderr("warning: some balances could not be verified on this node (see [skip] above)")
@@ -221,6 +271,8 @@ def main(argv: list[str] | None = None) -> int:
                     "GAS CREDITED, VOTE, FEE) to this CSV file; fees only on the line of a transaction this "
                     "account paid for")
     ex.add_argument("--json", help="write rows, balances and checks to this JSON file")
+    ex.add_argument("--compare", metavar="FILE", help="check a Neon Wallet CSV export of the same account and "
+                    "dates against the chain: transactions or amounts it misses or misstates (exit code 1)")
     ex.add_argument("--no-check", action="store_true", help="skip the opening/closing balance check")
     ex.add_argument("--network", default="mainnet", help="mainnet (default) or testnet")
     ex.add_argument("--rpc", action="append", help="RPC URL (NeoGo node; repeat for failover)")
