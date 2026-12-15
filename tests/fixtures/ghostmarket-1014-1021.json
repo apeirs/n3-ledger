@@ -2088,6 +2088,16 @@
 ],
 "state": "HALT"
 },
+"[\"invokefunctionhistoric\",[6223215,\"0x577a51f7d39162c9de1db12a6b319c848e4c54e5\",\"ownerOf\",[{\"type\":\"ByteArray\",\"value\":\"/yE=\"}]]]": {
+"exception": null,
+"stack": [
+{
+"type": "ByteString",
+"value": "ARVDFdX810JvvzZqs6v9A2Su4+g="
+}
+],
+"state": "HALT"
+},
 "[\"invokefunctionhistoric\",[6223215,\"0x577a51f7d39162c9de1db12a6b319c848e4c54e5\",\"ownerOf\",[{\"type\":\"ByteArray\",\"value\":\"0iM=\"}]]]": {
 "exception": null,
 "stack": [
@@ -2178,12 +2188,32 @@
 ],
 "state": "HALT"
 },
+"[\"invokefunctionhistoric\",[6223215,\"0x577a51f7d39162c9de1db12a6b319c848e4c54e5\",\"ownerOf\",[{\"type\":\"ByteArray\",\"value\":\"TiY=\"}]]]": {
+"exception": null,
+"stack": [
+{
+"type": "ByteString",
+"value": "sZ/j/vKYejrvZN1lxOWcdQLHhpE="
+}
+],
+"state": "HALT"
+},
 "[\"invokefunctionhistoric\",[6223215,\"0x577a51f7d39162c9de1db12a6b319c848e4c54e5\",\"ownerOf\",[{\"type\":\"ByteArray\",\"value\":\"VyY=\"}]]]": {
 "exception": null,
 "stack": [
 {
 "type": "ByteString",
 "value": "xLmfF0+4Ive6zNqVEsif2VWNY8w="
+}
+],
+"state": "HALT"
+},
+"[\"invokefunctionhistoric\",[6223215,\"0x577a51f7d39162c9de1db12a6b319c848e4c54e5\",\"ownerOf\",[{\"type\":\"ByteArray\",\"value\":\"YSY=\"}]]]": {
+"exception": null,
+"stack": [
+{
+"type": "ByteString",
+"value": "RYTVXT04n1wfIERHdcDfGJ+zR7g="
 }
 ],
 "state": "HALT"
@@ -2374,6 +2404,16 @@
 {
 "type": "Integer",
 "value": "534"
+}
+],
+"state": "HALT"
+},
+"[\"invokefunctionhistoric\",[6223215,\"0xcd10d9f697230b04d9ebb8594a1ffe18fa95d9ad\",\"ownerOf\",[{\"type\":\"ByteArray\",\"value\":\"TyAjMTQyMCBDb21wb3NhYmlsaXR5\"}]]]": {
+"exception": null,
+"stack": [
+{
+"type": "ByteString",
+"value": "xLmfF0+4Ive6zNqVEsif2VWNY8w="
 }
 ],
 "state": "HALT"

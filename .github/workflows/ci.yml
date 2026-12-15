@@ -52,9 +52,16 @@ jobs:
             --replay tests/fixtures/ghostmarket-1014-1021.json --events nft.csv \
             --compare tests/fixtures/neon-ghostmarket-1014-1021.csv > nft.txt
           cat nft.txt
-          grep -q "\[ok  \] nft owners: ownerOf after block 6,223,215: 19 token id(s) received are held, 11 sent are not" nft.txt
+          grep -q "\[ok  \] nft owners: ownerOf after block 6,223,215 for all 34 token id(s) moved: 19 received are held, 11 sent are not, 4 moved more than once" nft.txt
           grep -q "\[ok  \] compare: 34 transaction(s), 89 line(s)" nft.txt
           grep -q "0xd00d31616f7ef07561d79e2e0428c600e7c912ca6fdd8362f42a13fd1ae657ce,RECEIVED,NM6WK4xbVWGYCjzEUxLmQeJVVoKpzaqBxb,Ndr9zZP9R2bzHN62skQMEpQufLYuGXBucV,1,GHOST,0,NM6WK4xbVWGYCjzEUxLmQeJVVoKpzaqBxb,,a625" nft.csv
+          # a Neon export line with another NFT token id (same amounts) must fail with exit code 1
+          sed '0,/;aSY=;/s//;AAAA;/' tests/fixtures/neon-ghostmarket-1014-1021.csv > badid.csv
+          set +e
+          n3-ledger export Ndr9zZP9R2bzHN62skQMEpQufLYuGXBucV --from 2024-10-14 --to 2024-10-21 -q \
+            --replay tests/fixtures/ghostmarket-1014-1021.json --compare badid.csv
+          test $? -eq 1 || exit 1
+          set -e
           # a tampered fixture must fail with exit code 1
           sed 's/"amount": "84"/"amount": "85"/' tests/fixtures/accept-1124-1127.json > bad.json
           set +e

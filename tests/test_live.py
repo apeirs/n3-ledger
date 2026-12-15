@@ -73,7 +73,7 @@ class LiveTests(unittest.TestCase):
         self.assertTrue(self.verified(led), led.checks)
         ghost = "0x577a51f7d39162c9de1db12a6b319c848e4c54e5"
         self.assertEqual((led.opening[ghost], led.closing[ghost], len(led.rows)), (1772, 1781, 34))
-        self.assertIn("19 token id(s) received are held, 11 sent are not",
+        self.assertIn("for all 34 token id(s) moved: 19 received are held, 11 sent are not, 4 moved more than once",
                       [c.detail for c in led.checks if c.name == "nft owners"][0])
         cmp = compare(led, os.path.join(FIX, "neon-ghostmarket-1014-1021.csv"))
         self.assertEqual((cmp.nep11, cmp.diffs), (38, []))

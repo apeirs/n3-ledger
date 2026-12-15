@@ -3,8 +3,9 @@
 One Neo N3 account's token history (NEP-17 tokens and NEP-11 NFTs) for a date range, one row per transaction: what
 moved, which NFT token ids, how much GAS was claimed, the fee this account actually paid and who paid it, and which
 rows were votes or claims. Then it checks the result against the chain: opening balance + every row = closing
-balance, per asset, and every NFT received or sent in the range is (or is no longer) owned at the end, or the run
-fails with exit code 1. It needs a NeoGo node (the default public COZ nodes are); see
+balance, per asset, and every NFT token id that moved in the range is owned at the end if its last move was in,
+and not owned if it was out, or the run fails with exit code 1. It needs a NeoGo node (the default public COZ
+nodes are); see
 [Requirements and limitations](#requirements-and-limitations).
 
 ```
@@ -189,9 +190,11 @@ their senders.
 - Neon takes the dates in your local time zone; pass the same span, e.g. `--from 2025-01-01T00:00+01:00
   --to 2025-12-31T23:59:59+01:00`.
 - Committee/validator block rewards are not in Neon's export; they are summed into one `missing` line (each one is
-  in `--json`). NEP-11 lines (with a Token ID) are compared like tokens, by amount per transaction and contract;
-  the token id itself is not compared. Neon's export of the GhostMarket week above: 89 lines, 38 of them NEP-11,
-  every amount matches the chain (`tests/fixtures/neon-ghostmarket-1014-1021.csv`).
+  in `--json`). NEP-11 lines (with a Token ID) are compared by amount per transaction and contract, and by
+  token id: each transaction's (token id, in/out) pairs per contract must be the chain's, so a line that names
+  another token id fails (`differs token id: chain +#6926, export +#000000`). Neon's export of the GhostMarket
+  week above: 89 lines, 38 of them NEP-11, every amount and NFT token id matches the chain
+  (`tests/fixtures/neon-ghostmarket-1014-1021.csv`).
 - `--json` adds a `compare` section with every difference.
 
 ### NFTs (NEP-11)
@@ -215,7 +218,7 @@ n3-ledger Ndr9zZP9R2bzHN62skQMEpQufLYuGXBucV  2024-10-14 00:00:00Z .. 2024-10-21
   [ok  ] balance GAS: opening 121.0132742 + 0 = closing 121.0132742
   [ok  ] balance GHOST: opening 1772 + 9 = closing 1781
   [ok  ] balance N3: opening 535 - 1 = closing 534
-  [ok  ] nft owners: ownerOf after block 6,223,215: 19 token id(s) received are held, 11 sent are not
+  [ok  ] nft owners: ownerOf after block 6,223,215 for all 34 token id(s) moved: 19 received are held, 11 sent are not, 4 moved more than once: GHOST #4e26 (in, out) not held; GHOST #6126 (in, out) not held; GHOST #ff21 (in, out) not held; N3 #4f20233134323020436f6d706f736162696c697479 (out, in) held
   balances reconcile: opening + rows = closing for every asset, and every NFT moved is where the rows say
 $ grep 0xd00d31616f nft.csv
 6182232,2024-10-14 06:43:25Z,0xd00d31616f7ef07561d79e2e0428c600e7c912ca6fdd8362f42a13fd1ae657ce,RECEIVED,NM6WK4xbVWGYCjzEUxLmQeJVVoKpzaqBxb,Ndr9zZP9R2bzHN62skQMEpQufLYuGXBucV,1,GHOST,0,NM6WK4xbVWGYCjzEUxLmQeJVVoKpzaqBxb,,a625
@@ -228,8 +231,10 @@ Up to 0.3.1, `n3-ledger` read only the NEP-17 transfer log, so this same week ca
 with no NFT received.
 
 The balance check counts tokens per contract. `nft owners` checks which ones: for every token id of an indivisible
-NFT that the range moved in (net), `ownerOf` after the last block must be this account, and for every one it moved
-out, it must not be. So a log that names the wrong token id fails even when the count is right.
+NFT that the range moved, `ownerOf` after the last block must be this account if the token's last move was in, and
+must not be if it was out. A token that left and came back counts as held, one that came and left again as not
+held (above: 38 moves, 34 token ids, 4 of them moved twice; all 34 checked). So a log that names the wrong token id
+fails even when the count is right.
 
 ### Kinds
 
@@ -250,12 +255,13 @@ out, it must not be. So a log that names the wrong token id fails even when the 
   altered amount changes that sum and fails this check, unless another error cancels it exactly. A row that
   changes no balance is not covered by it.
 
-- **nft owners**: for every token id of an indivisible NFT (0 decimals) that the range moved in or out (net),
-  `ownerOf` after the last block agrees: held if it came in, not held if it went out. Divisible NFTs are covered
+- **nft owners**: for every token id of an indivisible NFT (0 decimals) that the range moved, including ones that
+  moved more than once, `ownerOf` after the last block agrees with its last move: held if in, not held if out.
+  Within one block, a token that moved both in and out is taken to have come in first. Divisible NFTs are covered
   by the balance check only.
 
 - **compare** (with `--compare FILE`): every transaction and token amount of the wallet export (NEP-17 and NEP-11,
-  per contract) equals the chain.
+  per contract) equals the chain, and so do the token ids and directions of its NEP-11 lines.
 
 Exit code 0: everything checked and reconciled. 1: a check failed; do not use the export as it is.
 2: an error, or some balances could not be checked on this node (the report says which; `--no-check` skips it).

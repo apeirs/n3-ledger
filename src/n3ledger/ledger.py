@@ -8,7 +8,7 @@ Sources, all public JSON-RPC:
 - getrawtransaction for the sender (= fee payer) of every other transaction;
 - getapplicationlog of the account's own transactions, to find votes and faulted transactions;
 - invokefunctionhistoric balanceOf before the first and after the last block, to check that nothing is missing,
-  and ownerOf after the last block for every NFT token id the range moved in or out.
+  and ownerOf after the last block for every NFT token id the range moved (expected from its last move).
 """
 
 from __future__ import annotations
@@ -417,14 +417,15 @@ def reconcile(rpc: Any, led: Ledger, progress: Callable[[str], None] = lambda _m
 
 
 def check_owners(rpc: Any, led: Ledger, progress: Callable[[str], None] = lambda _m: None) -> None:
-    """Every token id of an indivisible NFT that the range moved in (net) must be owned by the account after the
-    last block, and every one it moved out must not be. The balance check counts tokens; this checks which ones."""
-    net: dict[tuple[str, str], int] = {}
-    for r in led.rows:
-        for a, v, _c, tid in r.legs:
-            if tid and led.assets[a].nep11 and led.assets[a].decimals == 0:
-                net[(a, tid)] = net.get((a, tid), 0) + v
-    ids = sorted(k for k, v in net.items() if v)
+    """Every token id of an indivisible NFT that the range moved must, after the last block, be owned by the
+    account if its last move was in, and not owned if its last move was out (a token that left and came back is
+    held, one that came and left again is not). The balance check counts tokens; this checks which ones."""
+    moves: dict[tuple[str, str], list[int]] = {}  # (contract, token id) -> directions in chain order, +1 in, -1 out
+    legs = [(r.block, v < 0, a, tid, v) for r in led.rows for a, v, _c, tid in r.legs
+            if tid and led.assets[a].nep11 and led.assets[a].decimals == 0]
+    for _b, _out, a, tid, v in sorted(legs, key=lambda x: x[:2]):  # within one block, an id in and out: in first
+        moves.setdefault((a, tid), []).append(1 if v > 0 else -1)
+    ids = sorted(moves)
     if not ids:
         return
     progress(f"checking the owner of {len(ids)} NFT token id(s) at block {led.last_block:,}")
@@ -435,9 +436,9 @@ def check_owners(rpc: Any, led: Ledger, progress: Callable[[str], None] = lambda
     except RpcError as exc:
         res = [exc] * len(ids)
     me = to_hash(led.address)
-    bad, skipped = [], []
+    bad, skipped, trips = [], [], []
     for (a, t), r in zip(ids, res):
-        sym = led.assets[a].symbol
+        sym, m = led.assets[a].symbol, moves[(a, t)]
         if isinstance(r, RpcError):
             skipped.append(f"{sym} #{t}: {r}")
             continue
@@ -445,15 +446,21 @@ def check_owners(rpc: Any, led: Ledger, progress: Callable[[str], None] = lambda
         if r.get("state") == "HALT" and r.get("stack"):
             v = stack_value(r["stack"][0])
             owner = "0x" + v[::-1].hex() if isinstance(v, bytes) and len(v) == 20 else None
-        held = owner == me
-        if held != (net[(a, t)] > 0):  # a burnt token (ownerOf faults) counts as not held
-            bad.append(f"{sym} #{t} {'should be held' if net[(a, t)] > 0 else 'should be gone'}, ownerOf after "
+        held, want = owner == me, m[-1] > 0  # a burnt token (ownerOf faults) counts as not held
+        path = ", ".join("in" if d > 0 else "out" for d in m)
+        if held != want:
+            bad.append(f"{sym} #{t} ({path}) should be {'held' if want else 'gone'}, ownerOf after "
                        f"block {led.last_block:,} is {to_address(owner) if owner else 'none'}")
-    n_in = sum(1 for k in ids if net[k] > 0)
+        elif len(m) > 1:
+            trips.append(f"{sym} #{t} ({path}) {'held' if held else 'not held'}")
+    n_in = sum(1 for k in ids if moves[k] == [1])
+    n_out = sum(1 for k in ids if moves[k] == [-1])
     if bad:
         led.checks.append(Check("nft owners", False, "; ".join(bad)))
     elif skipped:
         led.checks.append(Check("nft owners", None, "not verifiable on this node (" + skipped[0] + ")"))
     else:
-        led.checks.append(Check("nft owners", True, f"ownerOf after block {led.last_block:,}: {n_in} token id(s) "
-                                                    f"received are held, {len(ids) - n_in} sent are not"))
+        led.checks.append(Check("nft owners", True, f"ownerOf after block {led.last_block:,} for all {len(ids)} "
+                                                    f"token id(s) moved: {n_in} received are held, {n_out} sent "
+                                                    f"are not" + (f", {len(trips)} moved more than once: "
+                                                                  + "; ".join(trips) if trips else "")))

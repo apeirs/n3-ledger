@@ -16,6 +16,9 @@ from n3ledger.ledger import build, events
 GHOST = "0x577a51f7d39162c9de1db12a6b319c848e4c54e5"  # GhostMarket.NFT
 LISTING = "0xd00d31616f7ef07561d79e2e0428c600e7c912ca6fdd8362f42a13fd1ae657ce"  # 2 GHOST listed (escrowed)
 NEON = os.path.join(FIX, "neon-ghostmarket-1014-1021.csv")
+OWNER_4E26 = ('["invokefunctionhistoric",[6223215,"0x577a51f7d39162c9de1db12a6b319c848e4c54e5","ownerOf",'
+              '[{"type":"ByteArray","value":"TiY="}]]]')  # GHOST #4e26: came in and left again that week
+ACCOUNT_B64 = "xLmfF0+4Ive6zNqVEsif2VWNY8w="  # GhostMarket's exchange contract, as ownerOf returns it
 
 
 def nep11_key(t):
@@ -75,6 +78,23 @@ class Nep11Tests(unittest.TestCase):
         self.assertFalse(c["nft owners"])
         self.assertFalse(led.ok())
 
+    def test_round_trip_token_ids_checked(self):
+        # 38 moves, 34 token ids: 4 moved twice (net 0) and are checked by their last move, not skipped
+        detail = next(c.detail for c in self.led.checks if c.name == "nft owners")
+        self.assertIn("for all 34 token id(s) moved: 19 received are held, 11 sent are not, 4 moved more than "
+                      "once: GHOST #4e26 (in, out) not held; GHOST #6126 (in, out) not held; GHOST #ff21 (in, out) "
+                      "not held; N3 #4f20233134323020436f6d706f736162696c697479 (out, in) held", detail)
+
+    def test_round_trip_token_still_held_fails(self):
+        # #4e26 came in and left again; a node that says the account still owns it must fail the owner check
+        def edit(t):
+            t[OWNER_4E26]["stack"][0]["value"] = ACCOUNT_B64
+        led = run(edit)
+        detail = next(c.detail for c in led.checks if c.name == "nft owners")
+        self.assertFalse(checks(led)["nft owners"])
+        self.assertIn("GHOST #4e26 (in, out) should be gone", detail)
+        self.assertFalse(led.ok())
+
     def test_neon_export_nft_lines_compared(self):
         led = run()
         cmp = compare(led, NEON)
@@ -93,6 +113,27 @@ class Nep11Tests(unittest.TestCase):
             led = run()
             cmp = compare(led, path)
         self.assertEqual([(d.txid, d.symbol, d.what) for d in cmp.diffs], [(LISTING, "GHOST", "differs")])
+
+    def test_neon_export_wrong_token_id_fails(self):
+        # same amounts, one NFT line names another token id: compare must fail and the CLI exit 1
+        with open(NEON, encoding="utf-8") as fh:
+            text = fh.read()
+        line = next(x for x in text.splitlines() if LISTING in x and ";1;" in x and "NEP-11" in x)
+        fields = line.split(";")
+        fields[11] = "AAAA"
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "export.csv")
+            with open(path, "w", encoding="utf-8") as fh:
+                fh.write(text.replace(line, ";".join(fields)))
+            cmp = compare(run(), path)
+            name, addr, start, end = GHOSTMARKET_CASE
+            code, out, _err = run_cli("export", addr, "--from", start, "--to", end, "-q", "--replay",
+                                      os.path.join(FIX, name), "--compare", path)
+        self.assertEqual([(d.txid, d.symbol, d.what) for d in cmp.diffs], [(LISTING, "GHOST", "differs")])
+        self.assertIn("export ", cmp.diffs[0].note)
+        self.assertIn("#000000", cmp.diffs[0].note)  # AAAA = 0x000000
+        self.assertEqual(code, 1)
+        self.assertIn("[FAIL] compare", out)
 
     def test_cli_csv_and_events(self):
         name, addr, start, end = GHOSTMARKET_CASE
