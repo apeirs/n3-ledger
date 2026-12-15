@@ -1,12 +1,14 @@
 """Build one account's ledger for a date range: one row per transaction, fees attributed, balances reconciled.
 
 Sources, all public JSON-RPC:
-- getnep17transfers (NeoGo's transfer log), in windows of at most 30 days and pages of 1,000 entries;
+- getnep17transfers and getnep11transfers (NeoGo's transfer logs), in windows of at most 30 days and pages of
+  1,000 entries;
 - fee burns: the GAS a sender pays is burnt in the block's OnPersist step, so the log shows it with the BLOCK hash
   as "txhash". getblock on that block finds the account's own transactions and their sysfee + netfee;
 - getrawtransaction for the sender (= fee payer) of every other transaction;
 - getapplicationlog of the account's own transactions, to find votes and faulted transactions;
-- invokefunctionhistoric balanceOf before the first and after the last block, to check that nothing is missing.
+- invokefunctionhistoric balanceOf before the first and after the last block, to check that nothing is missing,
+  and ownerOf after the last block for every NFT token id the range moved in or out.
 """
 
 from __future__ import annotations
@@ -21,7 +23,7 @@ from .timefind import block_span, day_range, when, windows
 
 NEO = "0xef4073a0f2b305a38ec4050e4d3d28bc40ea63f5"
 GAS = "0xd2a4cff31913016155e38e474a2c06d08be276cf"
-PAGE = 1000  # NeoGo's maximum page size for getnep17transfers
+PAGE = 1000  # NeoGo's maximum page size for getnep17transfers / getnep11transfers
 WINDOW_DAYS = 30
 
 KINDS = ("transfer", "claim", "vote", "fee-only", "other")
@@ -36,6 +38,7 @@ class Asset:
     hash: str
     symbol: str
     decimals: int
+    nep11: bool = False  # an NFT contract: amounts count tokens (or token fractions), each leg has a token id
 
     def fmt(self, raw: int) -> str:
         return format_amount(raw, self.decimals)
@@ -54,7 +57,8 @@ class Row:
     claimed: int = 0  # GAS minted to this account by NEO's reward distribution in this transaction
     deltas: dict[str, int] = field(default_factory=dict)  # asset -> transfers in minus out (no fee, no claim)
     counterparties: list[str] = field(default_factory=list)
-    legs: list[tuple[str, int, str]] = field(default_factory=list)  # (asset, signed amount, counterparty)
+    legs: list[tuple[str, int, str, str]] = field(default_factory=list)  # (asset, signed amount, counterparty,
+    # NEP-11 token id as hex, "" for NEP-17)
     notes: list[str] = field(default_factory=list)
     vmstate: str | None = None
 
@@ -98,20 +102,22 @@ class Ledger:
 
 # -- fetching ------------------------------------------------------------------------------
 def fetch_transfers(rpc: Any, address: str, lo_ms: int, hi_ms: int,
-                    progress: Callable[[str], None] = lambda _m: None) -> list[dict[str, Any]]:
+                    progress: Callable[[str], None] = lambda _m: None,
+                    method: str = "getnep17transfers") -> list[dict[str, Any]]:
     """Every transfer-log entry in [lo_ms, hi_ms], each tagged with "dir": "sent" or "received"."""
+    std = "NEP-11" if method == "getnep11transfers" else "NEP-17"
     out: list[dict[str, Any]] = []
     for ws, we in windows(lo_ms, hi_ms, WINDOW_DAYS):
         page, prev = 0, None
         while True:
-            res = rpc.call("getnep17transfers", [address, ws, we, PAGE, page])
+            res = rpc.call(method, [address, ws, we, PAGE, page])
             sent, recv = res.get("sent") or [], res.get("received") or []
             if page and (sent, recv) == prev:
-                raise LedgerError("the node ignores the page parameter of getnep17transfers; use a NeoGo node (--rpc)")
+                raise LedgerError(f"the node ignores the page parameter of {method}; use a NeoGo node (--rpc)")
             prev = (sent, recv)
             out += [dict(e, dir="sent") for e in sent] + [dict(e, dir="received") for e in recv]
             n = len(sent) + len(recv)
-            progress(f"  transfers {when(ws)[:10]}..{when(we)[:10]} page {page}: {n} entries")
+            progress(f"  {std} transfers {when(ws)[:10]}..{when(we)[:10]} page {page}: {n} entries")
             if n < PAGE:
                 break
             page += 1
@@ -126,7 +132,7 @@ def _batch(rpc: Any, method: str, params: list[list[Any]]) -> list[Any]:
     return res
 
 
-def _asset_info(rpc: Any, hashes: list[str]) -> dict[str, Asset]:
+def _asset_info(rpc: Any, hashes: list[str], nep11: set[str]) -> dict[str, Asset]:
     reqs = []
     for h in hashes:
         reqs += [("invokefunction", [h, "symbol", []]), ("invokefunction", [h, "decimals", []])]
@@ -139,7 +145,7 @@ def _asset_info(rpc: Any, hashes: list[str]) -> dict[str, Asset]:
             dec = int(stack_value(dec_r["stack"][0]))
         except (TypeError, KeyError, IndexError, ValueError, AttributeError):
             sym, dec = h[:10], 0
-        out[h] = Asset(h, sym, dec)
+        out[h] = Asset(h, sym, dec, h in nep11)
     return out
 
 
@@ -191,6 +197,10 @@ def build(rpc: Any, ref: str, start: str, end: str, check: bool = True,
     progress(f"blocks {led.first_block:,}..{led.last_block:,} ({when(led.first_time)} .. {when(led.last_time)})")
 
     entries = fetch_transfers(rpc, address, led.first_time, led.last_time, progress)
+    nfts = fetch_transfers(rpc, address, led.first_time, led.last_time, progress, "getnep11transfers")
+    for e in nfts:
+        e["tokenid"] = (e.get("tokenid") or "").lower()
+    entries += nfts
     led.entries = len(entries)
     for e in entries:
         e["amount_i"] = int(e["amount"])
@@ -234,7 +244,7 @@ def build(rpc: Any, ref: str, start: str, end: str, check: bool = True,
         else:
             party = other
         r.deltas[asset] = r.deltas.get(asset, 0) + sign * amt
-        r.legs.append((asset, sign * amt, party))
+        r.legs.append((asset, sign * amt, party, e.get("tokenid", "")))
         if party not in r.counterparties:
             r.counterparties.append(party)
 
@@ -308,9 +318,10 @@ def build(rpc: Any, ref: str, start: str, end: str, check: bool = True,
 
     assets = sorted({NEO, GAS} | {e["assethash"] for e in entries} | {a for r in led.rows for a in r.deltas},
                     key=lambda a: (a not in (NEO, GAS), a != NEO, a))
-    led.assets = _asset_info(rpc, assets)
+    led.assets = _asset_info(rpc, assets, {e["assethash"] for e in nfts})
     if check:
         reconcile(rpc, led, progress)
+        check_owners(rpc, led, progress)
     return led
 
 
@@ -329,6 +340,7 @@ class Event:
     fee: int = 0  # GAS this account paid; on one line per transaction only
     fee_paid_by: str = ""  # the transaction's sender; "" for block-level lines
     notes: str = ""
+    token_id: str = ""  # NEP-11 token id (hex)
 
 
 def events(led: Ledger) -> list[Event]:
@@ -342,8 +354,9 @@ def events(led: Ledger) -> list[Event]:
     for r in led.rows:
         ev: list[Event] = []
 
-        def add(name: str, frm: str, to: str, amount: int, asset: str | None) -> None:
-            ev.append(Event(r.block, r.time, r.txid, name, frm, to, amount, asset, fee_paid_by=r.fee_payer or ""))
+        def add(name: str, frm: str, to: str, amount: int, asset: str | None, tid: str = "") -> None:
+            ev.append(Event(r.block, r.time, r.txid, name, frm, to, amount, asset, fee_paid_by=r.fee_payer or "",
+                            token_id=tid))
 
         if r.fee_payer is None:  # block-level: committee/validator rewards, token mints or burns
             for a, v in r.deltas.items():
@@ -358,8 +371,8 @@ def events(led: Ledger) -> list[Event]:
             elif r.kind == "claim" and own:
                 add("GAS CLAIMED", me, me, claim, GAS)
                 claim = 0
-            for a, v, c in sorted(r.legs, key=lambda leg: leg[1] > 0):  # sent before received
-                add("SENT" if v < 0 else "RECEIVED", me if v < 0 else c, c if v < 0 else me, v, a)
+            for a, v, c, tid in sorted(r.legs, key=lambda leg: leg[1] > 0):  # sent before received
+                add("SENT" if v < 0 else "RECEIVED", me if v < 0 else c, c if v < 0 else me, v, a, tid)
             if claim:
                 add("GAS CREDITED", me, me, claim, GAS)
             if own and not ev:
@@ -401,3 +414,46 @@ def reconcile(rpc: Any, led: Ledger, progress: Callable[[str], None] = lambda _m
                                     f"but balanceOf after block {led.last_block:,} is {asset.fmt(c)} "
                                     f"(difference {asset.fmt(c - o - moved)}): rows are missing or wrong"))
 
+
+
+def check_owners(rpc: Any, led: Ledger, progress: Callable[[str], None] = lambda _m: None) -> None:
+    """Every token id of an indivisible NFT that the range moved in (net) must be owned by the account after the
+    last block, and every one it moved out must not be. The balance check counts tokens; this checks which ones."""
+    net: dict[tuple[str, str], int] = {}
+    for r in led.rows:
+        for a, v, _c, tid in r.legs:
+            if tid and led.assets[a].nep11 and led.assets[a].decimals == 0:
+                net[(a, tid)] = net.get((a, tid), 0) + v
+    ids = sorted(k for k, v in net.items() if v)
+    if not ids:
+        return
+    progress(f"checking the owner of {len(ids)} NFT token id(s) at block {led.last_block:,}")
+    try:
+        res = rpc.batch([("invokefunctionhistoric", [led.last_block, a, "ownerOf",
+                                                     [{"type": "ByteArray", "value": b64e(bytes.fromhex(t))}]])
+                         for a, t in ids])
+    except RpcError as exc:
+        res = [exc] * len(ids)
+    me = to_hash(led.address)
+    bad, skipped = [], []
+    for (a, t), r in zip(ids, res):
+        sym = led.assets[a].symbol
+        if isinstance(r, RpcError):
+            skipped.append(f"{sym} #{t}: {r}")
+            continue
+        owner = None
+        if r.get("state") == "HALT" and r.get("stack"):
+            v = stack_value(r["stack"][0])
+            owner = "0x" + v[::-1].hex() if isinstance(v, bytes) and len(v) == 20 else None
+        held = owner == me
+        if held != (net[(a, t)] > 0):  # a burnt token (ownerOf faults) counts as not held
+            bad.append(f"{sym} #{t} {'should be held' if net[(a, t)] > 0 else 'should be gone'}, ownerOf after "
+                       f"block {led.last_block:,} is {to_address(owner) if owner else 'none'}")
+    n_in = sum(1 for k in ids if net[k] > 0)
+    if bad:
+        led.checks.append(Check("nft owners", False, "; ".join(bad)))
+    elif skipped:
+        led.checks.append(Check("nft owners", None, "not verifiable on this node (" + skipped[0] + ")"))
+    else:
+        led.checks.append(Check("nft owners", True, f"ownerOf after block {led.last_block:,}: {n_in} token id(s) "
+                                                    f"received are held, {len(ids) - n_in} sent are not"))

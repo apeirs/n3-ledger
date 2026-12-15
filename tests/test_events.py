@@ -98,7 +98,7 @@ class EventCliTests(unittest.TestCase):
         with open(path, newline="", encoding="utf-8") as fh:
             rows = list(csv.DictReader(fh))
         self.assertEqual(list(rows[0]), ["block", "time_utc", "txid", "event", "from", "to", "amount", "asset",
-                                         "fee_gas", "fee_paid_by", "notes"])
+                                         "fee_gas", "fee_paid_by", "notes", "token_id"])
         self.assertEqual(len(rows), 47)
         claim = [r for r in rows if r["txid"].startswith(CLAIM)]
         self.assertEqual([(r["event"], r["amount"], r["asset"], r["fee_gas"], r["fee_paid_by"]) for r in claim],

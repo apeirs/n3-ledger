@@ -32,6 +32,10 @@ def _stderr(msg: str) -> None:
 
 
 # -- output ------------------------------------------------------------------------------
+def _tid(tid: str) -> str:
+    return f" #{tid}" if tid else ""
+
+
 def _payer(r: Row, led: Ledger) -> str:
     if r.fee_payer is None:
         return "(block)"
@@ -49,7 +53,8 @@ def ledger_dict(led: Ledger, cmp: Comparison | None = None) -> dict[str, Any]:
         "to": when(led.hi_ms),
         "first_block": led.first_block,
         "last_block": led.last_block,
-        "assets": {a.symbol: {"hash": a.hash, "decimals": a.decimals} for a in led.assets.values()},
+        "assets": {a.symbol: {"hash": a.hash, "decimals": a.decimals, "standard": "NEP-11" if a.nep11 else "NEP-17"}
+                   for a in led.assets.values()},
         "opening": {led.assets[a].symbol: (None if v is None else led.assets[a].fmt(v)) for a, v in led.opening.items()},
         "closing": {led.assets[a].symbol: (None if v is None else led.assets[a].fmt(v)) for a, v in led.closing.items()},
         "rows": [
@@ -65,8 +70,8 @@ def ledger_dict(led: Ledger, cmp: Comparison | None = None) -> dict[str, Any]:
                 "fee_paid_by_this_account": r.fee_payer == led.address,
                 "net": {led.assets[a].symbol: led.assets[a].fmt(r.net(a)) for a in led.assets if r.net(a)},
                 "counterparties": r.counterparties,
-                "transfers": [{"asset": led.assets[a].symbol, "amount": led.assets[a].fmt(v), "counterparty": c}
-                              for a, v, c in r.legs],
+                "transfers": [{"asset": led.assets[a].symbol, "amount": led.assets[a].fmt(v), "counterparty": c,
+                               **({"token_id": t} if t else {})} for a, v, c, t in r.legs],
                 "vmstate": r.vmstate,
                 "notes": r.notes,
             }
@@ -85,6 +90,7 @@ def ledger_dict(led: Ledger, cmp: Comparison | None = None) -> dict[str, Any]:
                 "fee_gas": _gas(e.fee),
                 "fee_paid_by": e.fee_paid_by,
                 "notes": e.notes,
+                **({"token_id": e.token_id} if e.token_id else {}),
             }
             for e in events(led)
         ],
@@ -110,13 +116,14 @@ def write_csv(led: Ledger, path: str) -> None:
                 *[a.fmt(r.deltas.get(h, 0)) for h, a in led.assets.items()],
                 _gas(r.claimed), _gas(r.fee), r.fee_payer or "",
                 "yes" if r.fee_payer == led.address else "no",
-                "; ".join(f"{c} {_signed(led.assets[a].fmt(v))} {led.assets[a].symbol}" for a, v, c in r.legs),
+                "; ".join(f"{c} {_signed(led.assets[a].fmt(v))} {led.assets[a].symbol}{_tid(t)}"
+                          for a, v, c, t in r.legs),
                 "; ".join(r.notes),
             ])
 
 
 EVENT_COLUMNS = ["block", "time_utc", "txid", "event", "from", "to", "amount", "asset", "fee_gas", "fee_paid_by",
-                 "notes"]
+                 "notes", "token_id"]
 
 
 def write_events_csv(led: Ledger, path: str) -> None:
@@ -127,13 +134,14 @@ def write_events_csv(led: Ledger, path: str) -> None:
         for e in events(led):
             a = led.assets.get(e.asset) if e.asset else None
             w.writerow([e.block, when(e.time), e.txid, e.event, e.sender, e.receiver,
-                        a.fmt(e.amount) if a else "0", a.symbol if a else "", _gas(e.fee), e.fee_paid_by, e.notes])
+                        a.fmt(e.amount) if a else "0", a.symbol if a else "", _gas(e.fee), e.fee_paid_by, e.notes,
+                        e.token_id])
 
 
 def print_comparison(cmp: Comparison, out: Any = None) -> None:
     p = lambda s="": print(s, file=out or sys.stdout)  # noqa: E731
     p(f"  compared with {cmp.path}: {cmp.lines} line(s), {cmp.txids} transaction(s)"
-      + (f", {cmp.nep11} NEP-11 line(s) not compared" if cmp.nep11 else ""))
+      + (f", {cmp.nep11} of them NEP-11" if cmp.nep11 else ""))
     block = [d for d in cmp.diffs if d.note == "block-level"]
     listed = [d for d in cmp.diffs if d.note != "block-level"]
     if listed:
@@ -187,10 +195,10 @@ def print_ledger(led: Ledger, out: Any = None, cmp: Comparison | None = None) ->
                      for j, (x, w) in enumerate(zip(line, widths))]
             p("  " + "  ".join(cells).rstrip())
             legs = led.rows[i - 1].legs if i else []
-            if len(legs) > 1:  # show each payment of a multi-transfer transaction
+            if len(legs) > 1 or any(leg[3] for leg in legs):  # each payment of a multi-transfer tx; NFT ids
                 indent = " " * (2 + sum(widths[:3]) + 6)
-                for a, v, c in legs:
-                    p(f"{indent}{_signed(led.assets[a].fmt(v)):>12} {led.assets[a].symbol:<5} {c}")
+                for a, v, c, t in legs:
+                    p(f"{indent}{_signed(led.assets[a].fmt(v)):>12} {led.assets[a].symbol:<5} {c}{_tid(t)}")
         p()
         fees = sum(r.fee for r in led.rows)
         claims = sum(r.claimed for r in led.rows)
@@ -203,7 +211,8 @@ def print_ledger(led: Ledger, out: Any = None, cmp: Comparison | None = None) ->
         p(f"  [{mark}] {c.name}: {c.detail}")
     own = [c for c in led.checks if c.name != "compare"]
     if own and all(c.ok for c in own) and any(c.name.startswith("balance") for c in own):
-        p("  balances reconcile: opening + rows = closing for every asset")
+        p("  balances reconcile: opening + rows = closing for every asset"
+          + (", and every NFT moved is where the rows say" if any(c.name == "nft owners" for c in own) else ""))
 
 
 # -- commands ------------------------------------------------------------------------------

@@ -37,7 +37,7 @@ class Comparison:
     path: str
     lines: int = 0
     txids: int = 0
-    nep11: int = 0  # NEP-11 lines, not compared (n3-ledger covers NEP-17)
+    nep11: int = 0  # NEP-11 lines (compared per contract, like a token; the token id is not compared)
     diffs: list[Diff] = field(default_factory=list)
     fee_lines: int = 0  # export lines that show a fee
     own_fees: Decimal = Decimal(0)  # fees shown for transactions this account sent
@@ -77,7 +77,6 @@ def compare(led: Ledger, path: str) -> Comparison:
         txid = line["Transaction ID"].lower()
         if line.get("Token ID"):
             cmp.nep11 += 1
-            continue
         meta.setdefault(txid, (line["Date"], line.get("Block", "")))
         fee = _dec(line["Network fee"], "Network fee", n) + _dec(line["System fee"], "System fee", n)
         if fee:
@@ -139,7 +138,7 @@ def compare(led: Ledger, path: str) -> Comparison:
                   + (f", {len(cmp.fee_diffs)} own fee(s) differ" if cmp.fee_diffs else ""))
         led.checks.append(Check("compare", False, detail))
     else:
-        led.checks.append(Check("compare", True, f"{cmp.txids} transaction(s), {cmp.lines - cmp.nep11} line(s): "
+        led.checks.append(Check("compare", True, f"{cmp.txids} transaction(s), {cmp.lines} line(s): "
                                                  f"every amount matches the chain"))
     return cmp
 

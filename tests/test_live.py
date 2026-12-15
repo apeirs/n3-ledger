@@ -31,7 +31,7 @@ class LiveTests(unittest.TestCase):
         self.assertTrue(self.verified(led), led.checks)
         rows = {r.txid: r for r in led.rows}
         pay, rec = rows[PAYOUT], rows[RECEIPT]
-        self.assertEqual(sorted(v for _a, v, _c in pay.legs), [-131, -121, -121, -84, -10])
+        self.assertEqual(sorted(v for _a, v, _c, _t in pay.legs), [-131, -121, -121, -84, -10])
         self.assertEqual((pay.claimed, pay.fee, pay.fee_payer), (464576, 1124309, ME))
         self.assertEqual((rec.deltas, rec.claimed, rec.fee), ({NEO: 1903}, 52965, 0))
 
@@ -67,6 +67,16 @@ class LiveTests(unittest.TestCase):
         cmp = compare(led, os.path.join(FIX, "neon-1124-1127.csv"))
         self.assertEqual(cmp.diffs, [])
         self.assertTrue(led.verified(), led.checks)
+
+    def test_nft_transfers_and_owners(self):
+        led = build(self.rpc, "Ndr9zZP9R2bzHN62skQMEpQufLYuGXBucV", "2024-10-14", "2024-10-21")  # GhostMarket
+        self.assertTrue(self.verified(led), led.checks)
+        ghost = "0x577a51f7d39162c9de1db12a6b319c848e4c54e5"
+        self.assertEqual((led.opening[ghost], led.closing[ghost], len(led.rows)), (1772, 1781, 34))
+        self.assertIn("19 token id(s) received are held, 11 sent are not",
+                      [c.detail for c in led.checks if c.name == "nft owners"][0])
+        cmp = compare(led, os.path.join(FIX, "neon-ghostmarket-1014-1021.csv"))
+        self.assertEqual((cmp.nep11, cmp.diffs), (38, []))
 
 
 if __name__ == "__main__":

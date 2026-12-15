@@ -1,9 +1,10 @@
 # n3-ledger
 
-One Neo N3 account's NEP-17 history for a date range, one row per transaction: what moved, how much GAS was
-claimed, the fee this account actually paid and who paid it, and which rows were votes or claims. Then it checks
-the result against the chain: opening balance + every row = closing balance, per asset, or the run fails with exit
-code 1. It needs a NeoGo node (the default public COZ nodes are); see
+One Neo N3 account's token history (NEP-17 tokens and NEP-11 NFTs) for a date range, one row per transaction: what
+moved, which NFT token ids, how much GAS was claimed, the fee this account actually paid and who paid it, and which
+rows were votes or claims. Then it checks the result against the chain: opening balance + every row = closing
+balance, per asset, and every NFT received or sent in the range is (or is no longer) owned at the end, or the run
+fails with exit code 1. It needs a NeoGo node (the default public COZ nodes are); see
 [Requirements and limitations](#requirements-and-limitations).
 
 ```
@@ -110,21 +111,21 @@ event name, From and To, no 0-token lines, and the fee listed once, only when th
 ```
 $ n3-ledger export NiD9ny9tc3e7BQMtbwexKbGK7caxMQ7v3p --from 2026-07-23 --to 2026-07-24 -q --events events.csv
 $ cat events.csv
-block,time_utc,txid,event,from,to,amount,asset,fee_gas,fee_paid_by,notes
-11772507,2026-07-23 23:04:08Z,0xd4f419a8be3357342b5f6d4b01f5ada3802c448e459b5c236c5643418302adab,GAS CLAIMED,NiD9ny9tc3e7BQMtbwexKbGK7caxMQ7v3p,NiD9ny9tc3e7BQMtbwexKbGK7caxMQ7v3p,0.07775854,GAS,0.00253589,NiD9ny9tc3e7BQMtbwexKbGK7caxMQ7v3p,
-11772529,2026-07-23 23:05:18Z,0x24400b8429ca4cfaad69d3ee489a2b605423a84986a1220e76178f3a87b5aee4,VOTE,NiD9ny9tc3e7BQMtbwexKbGK7caxMQ7v3p,NiD9ny9tc3e7BQMtbwexKbGK7caxMQ7v3p,0,,0.00138191,NiD9ny9tc3e7BQMtbwexKbGK7caxMQ7v3p,vote for 02946248f71bdf14933e6735da9867e81cc9eea0b5895329aa7f71e7745cf40659
-11772529,2026-07-23 23:05:18Z,0x24400b8429ca4cfaad69d3ee489a2b605423a84986a1220e76178f3a87b5aee4,GAS CREDITED,NiD9ny9tc3e7BQMtbwexKbGK7caxMQ7v3p,NiD9ny9tc3e7BQMtbwexKbGK7caxMQ7v3p,0.00003304,GAS,0,NiD9ny9tc3e7BQMtbwexKbGK7caxMQ7v3p,
-11790348,2026-07-24 14:34:23Z,0xe716e7e927ba81a3044dbbd0f1dadbce43b00c8a462c5156bf877b41138d4cf7,SENT,NiD9ny9tc3e7BQMtbwexKbGK7caxMQ7v3p,NXnGZLm1VzhioucDhx883jFPTn38biNEjW,-136,NEO,0.00689019,NiD9ny9tc3e7BQMtbwexKbGK7caxMQ7v3p,
-11790348,2026-07-24 14:34:23Z,0xe716e7e927ba81a3044dbbd0f1dadbce43b00c8a462c5156bf877b41138d4cf7,SENT,NiD9ny9tc3e7BQMtbwexKbGK7caxMQ7v3p,NRx5qBdLkemqmdsCSnxciC7icyJNKz3o9x,-115,NEO,0,NiD9ny9tc3e7BQMtbwexKbGK7caxMQ7v3p,
-11790348,2026-07-24 14:34:23Z,0xe716e7e927ba81a3044dbbd0f1dadbce43b00c8a462c5156bf877b41138d4cf7,SENT,NiD9ny9tc3e7BQMtbwexKbGK7caxMQ7v3p,NQ6D7uurJ7nrK4NSzV4A4iyezeCUtwQmqf,-180,NEO,0,NiD9ny9tc3e7BQMtbwexKbGK7caxMQ7v3p,
-11790348,2026-07-24 14:34:23Z,0xe716e7e927ba81a3044dbbd0f1dadbce43b00c8a462c5156bf877b41138d4cf7,GAS CREDITED,NiD9ny9tc3e7BQMtbwexKbGK7caxMQ7v3p,NiD9ny9tc3e7BQMtbwexKbGK7caxMQ7v3p,0.71280283,GAS,0,NiD9ny9tc3e7BQMtbwexKbGK7caxMQ7v3p,
+block,time_utc,txid,event,from,to,amount,asset,fee_gas,fee_paid_by,notes,token_id
+11772507,2026-07-23 23:04:08Z,0xd4f419a8be3357342b5f6d4b01f5ada3802c448e459b5c236c5643418302adab,GAS CLAIMED,NiD9ny9tc3e7BQMtbwexKbGK7caxMQ7v3p,NiD9ny9tc3e7BQMtbwexKbGK7caxMQ7v3p,0.07775854,GAS,0.00253589,NiD9ny9tc3e7BQMtbwexKbGK7caxMQ7v3p,,
+11772529,2026-07-23 23:05:18Z,0x24400b8429ca4cfaad69d3ee489a2b605423a84986a1220e76178f3a87b5aee4,VOTE,NiD9ny9tc3e7BQMtbwexKbGK7caxMQ7v3p,NiD9ny9tc3e7BQMtbwexKbGK7caxMQ7v3p,0,,0.00138191,NiD9ny9tc3e7BQMtbwexKbGK7caxMQ7v3p,vote for 02946248f71bdf14933e6735da9867e81cc9eea0b5895329aa7f71e7745cf40659,
+11772529,2026-07-23 23:05:18Z,0x24400b8429ca4cfaad69d3ee489a2b605423a84986a1220e76178f3a87b5aee4,GAS CREDITED,NiD9ny9tc3e7BQMtbwexKbGK7caxMQ7v3p,NiD9ny9tc3e7BQMtbwexKbGK7caxMQ7v3p,0.00003304,GAS,0,NiD9ny9tc3e7BQMtbwexKbGK7caxMQ7v3p,,
+11790348,2026-07-24 14:34:23Z,0xe716e7e927ba81a3044dbbd0f1dadbce43b00c8a462c5156bf877b41138d4cf7,SENT,NiD9ny9tc3e7BQMtbwexKbGK7caxMQ7v3p,NXnGZLm1VzhioucDhx883jFPTn38biNEjW,-136,NEO,0.00689019,NiD9ny9tc3e7BQMtbwexKbGK7caxMQ7v3p,,
+11790348,2026-07-24 14:34:23Z,0xe716e7e927ba81a3044dbbd0f1dadbce43b00c8a462c5156bf877b41138d4cf7,SENT,NiD9ny9tc3e7BQMtbwexKbGK7caxMQ7v3p,NRx5qBdLkemqmdsCSnxciC7icyJNKz3o9x,-115,NEO,0,NiD9ny9tc3e7BQMtbwexKbGK7caxMQ7v3p,,
+11790348,2026-07-24 14:34:23Z,0xe716e7e927ba81a3044dbbd0f1dadbce43b00c8a462c5156bf877b41138d4cf7,SENT,NiD9ny9tc3e7BQMtbwexKbGK7caxMQ7v3p,NQ6D7uurJ7nrK4NSzV4A4iyezeCUtwQmqf,-180,NEO,0,NiD9ny9tc3e7BQMtbwexKbGK7caxMQ7v3p,,
+11790348,2026-07-24 14:34:23Z,0xe716e7e927ba81a3044dbbd0f1dadbce43b00c8a462c5156bf877b41138d4cf7,GAS CREDITED,NiD9ny9tc3e7BQMtbwexKbGK7caxMQ7v3p,NiD9ny9tc3e7BQMtbwexKbGK7caxMQ7v3p,0.71280283,GAS,0,NiD9ny9tc3e7BQMtbwexKbGK7caxMQ7v3p,,
 ```
 
 Receiving NEO (`0x99e26b5a…`, November) gives two lines, both with fee 0 and the sender named as the payer:
 
 ```
-15201398,2026-11-25 19:30:14Z,0x99e26b5a08fab7aa45bab67748779c025c36483711f7f87d8e88079e07e5e713,RECEIVED,NiYfNbJXhHs9WvuP2PWR5RFR9VCjdGn69w,NiD9ny9tc3e7BQMtbwexKbGK7caxMQ7v3p,1903,NEO,0,NiYfNbJXhHs9WvuP2PWR5RFR9VCjdGn69w,
-15201398,2026-11-25 19:30:14Z,0x99e26b5a08fab7aa45bab67748779c025c36483711f7f87d8e88079e07e5e713,GAS CREDITED,NiD9ny9tc3e7BQMtbwexKbGK7caxMQ7v3p,NiD9ny9tc3e7BQMtbwexKbGK7caxMQ7v3p,0.00052965,GAS,0,NiYfNbJXhHs9WvuP2PWR5RFR9VCjdGn69w,
+15201398,2026-11-25 19:30:14Z,0x99e26b5a08fab7aa45bab67748779c025c36483711f7f87d8e88079e07e5e713,RECEIVED,NiYfNbJXhHs9WvuP2PWR5RFR9VCjdGn69w,NiD9ny9tc3e7BQMtbwexKbGK7caxMQ7v3p,1903,NEO,0,NiYfNbJXhHs9WvuP2PWR5RFR9VCjdGn69w,,
+15201398,2026-11-25 19:30:14Z,0x99e26b5a08fab7aa45bab67748779c025c36483711f7f87d8e88079e07e5e713,GAS CREDITED,NiD9ny9tc3e7BQMtbwexKbGK7caxMQ7v3p,NiD9ny9tc3e7BQMtbwexKbGK7caxMQ7v3p,0.00052965,GAS,0,NiYfNbJXhHs9WvuP2PWR5RFR9VCjdGn69w,,
 ```
 
 | event          | meaning                                                                                          |
@@ -140,6 +141,7 @@ Receiving NEO (`0x99e26b5a…`, November) gives two lines, both with fee 0 and t
 - `fee_gas` is on the first line of a transaction this account sent and 0 on every other line, so summing the
   column gives the fees paid exactly once. `fee_paid_by` names the transaction's sender on every line; when it is
   not this account, the fee was charged elsewhere.
+- `token_id` is the NFT's token id (hex) on a NEP-11 line and empty otherwise.
 - Every amount and fee of the ledger appears exactly once, so the events carry the same balance check: for each
   token, opening + sum(`amount`) (minus sum(`fee_gas`) for GAS) = closing.
 
@@ -187,8 +189,47 @@ their senders.
 - Neon takes the dates in your local time zone; pass the same span, e.g. `--from 2025-01-01T00:00+01:00
   --to 2025-12-31T23:59:59+01:00`.
 - Committee/validator block rewards are not in Neon's export; they are summed into one `missing` line (each one is
-  in `--json`). NEP-11 lines (with a Token ID) are counted but not compared.
+  in `--json`). NEP-11 lines (with a Token ID) are compared like tokens, by amount per transaction and contract;
+  the token id itself is not compared. Neon's export of the GhostMarket week above: 89 lines, 38 of them NEP-11,
+  every amount matches the chain (`tests/fixtures/neon-ghostmarket-1014-1021.csv`).
 - `--json` adds a `compare` section with every difference.
+
+### NFTs (NEP-11)
+
+NFT transfers are rows like any other: a column per NFT contract with the number of tokens (or token fractions)
+that moved, and the token id (hex, as the node reports it) on each payment. GhostMarket's exchange contract, which
+holds listed NFTs in escrow, for one week of October 2024:
+
+```
+$ n3-ledger export Ndr9zZP9R2bzHN62skQMEpQufLYuGXBucV --from 2024-10-14 --to 2024-10-21 --events nft.csv
+n3-ledger Ndr9zZP9R2bzHN62skQMEpQufLYuGXBucV  2024-10-14 00:00:00Z .. 2024-10-21 23:59:59Z
+  blocks 6,180,745 .. 6,223,215, 34 row(s) from 38 transfer-log entries
+
+      block  time (UTC)            txid               kind      GHOST  N3  GAS claimed  fee paid  fee payer                           counterparty
+  6,182,232  2024-10-14 06:43:25Z  0xd00d31616f…57ce  transfer     +2   0            0         0  NM6WK4xbVWGYCjzEUxLmQeJVVoKpzaqBxb  NM6WK4xbVWGYCjzEUxLmQeJVVoKpzaqBxb
+                                                                +1 GHOST NM6WK4xbVWGYCjzEUxLmQeJVVoKpzaqBxb #a625
+                                                                +1 GHOST NM6WK4xbVWGYCjzEUxLmQeJVVoKpzaqBxb #a525
+  ...
+  [ok  ] fees: 0 fee burn(s) matched to 0 own transaction(s), sysfee + netfee exact
+  [ok  ] balance NEO: opening 0 + 0 = closing 0
+  [ok  ] balance GAS: opening 121.0132742 + 0 = closing 121.0132742
+  [ok  ] balance GHOST: opening 1772 + 9 = closing 1781
+  [ok  ] balance N3: opening 535 - 1 = closing 534
+  [ok  ] nft owners: ownerOf after block 6,223,215: 19 token id(s) received are held, 11 sent are not
+  balances reconcile: opening + rows = closing for every asset, and every NFT moved is where the rows say
+$ grep 0xd00d31616f nft.csv
+6182232,2024-10-14 06:43:25Z,0xd00d31616f7ef07561d79e2e0428c600e7c912ca6fdd8362f42a13fd1ae657ce,RECEIVED,NM6WK4xbVWGYCjzEUxLmQeJVVoKpzaqBxb,Ndr9zZP9R2bzHN62skQMEpQufLYuGXBucV,1,GHOST,0,NM6WK4xbVWGYCjzEUxLmQeJVVoKpzaqBxb,,a625
+6182232,2024-10-14 06:43:25Z,0xd00d31616f7ef07561d79e2e0428c600e7c912ca6fdd8362f42a13fd1ae657ce,RECEIVED,NM6WK4xbVWGYCjzEUxLmQeJVVoKpzaqBxb,Ndr9zZP9R2bzHN62skQMEpQufLYuGXBucV,1,GHOST,0,NM6WK4xbVWGYCjzEUxLmQeJVVoKpzaqBxb,,a525
+```
+
+Up to 0.3.1, `n3-ledger` read only the NEP-17 transfer log, so this same week came out as 0 rows that
+"reconciled": nothing in it was wrong, but the 38 NFT movements were not there. The seller of `0xd00d31616f…`
+(`NM6WK4xb…`) saw that listing as a `fee-only` row, and a purchase (`0x8649b6fb…`, 2024-10-05) as 38,760 GM paid
+with no NFT received.
+
+The balance check counts tokens per contract. `nft owners` checks which ones: for every token id of an indivisible
+NFT that the range moved in (net), `ownerOf` after the last block must be this account, and for every one it moved
+out, it must not be. So a log that names the wrong token id fails even when the count is right.
 
 ### Kinds
 
@@ -209,8 +250,12 @@ their senders.
   altered amount changes that sum and fails this check, unless another error cancels it exactly. A row that
   changes no balance is not covered by it.
 
-- **compare** (with `--compare FILE`): every NEP-17 transaction and token amount of the wallet export equals the
-  chain (NEP-11 lines are counted, not compared).
+- **nft owners**: for every token id of an indivisible NFT (0 decimals) that the range moved in or out (net),
+  `ownerOf` after the last block agrees: held if it came in, not held if it went out. Divisible NFTs are covered
+  by the balance check only.
+
+- **compare** (with `--compare FILE`): every transaction and token amount of the wallet export (NEP-17 and NEP-11,
+  per contract) equals the chain.
 
 Exit code 0: everything checked and reconciled. 1: a check failed; do not use the export as it is.
 2: an error, or some balances could not be checked on this node (the report says which; `--no-check` skips it).
@@ -219,14 +264,15 @@ Exit code 0: everything checked and reconciled. 1: a check failed; do not use th
 
 1. Find the first and last block of the date range (UTC; `--to` includes that whole day) by a batched search over
    block headers.
-2. Read `getnep17transfers` in windows of at most 30 days and pages of 1,000 entries, the most the node returns
+2. Read `getnep17transfers` and `getnep11transfers` in windows of at most 30 days and pages of 1,000 entries, the most the node returns
    at once. A node that ignores the page parameter is refused rather than silently truncated.
 3. Entries whose "txhash" is the block hash are block-level: GAS burns are this account's fees, mints are block
    rewards. For each block with a burn, `getblock` lists the account's own transactions with their sysfee and
    netfee.
 4. `getrawtransaction` names the sender (fee payer) of every other transaction; `getapplicationlog` of the
    account's own transactions finds votes and faulted transactions.
-5. `invokefunctionhistoric balanceOf` before and after the range checks the result.
+5. `invokefunctionhistoric balanceOf` before and after the range checks the result; `ownerOf` after the range
+   checks each NFT token id that moved.
 
 ## Options
 
@@ -235,7 +281,8 @@ n3-ledger export ADDRESS --from YYYY-MM-DD --to YYYY-MM-DD [--csv FILE] [--event
   ADDRESS          N… address or 0x script hash
   --from, --to     UTC days (inclusive); full ISO times such as 2026-12-01T06:00Z also work
   --csv FILE       one row per transaction
-  --events FILE    one line per event (SENT, RECEIVED, GAS CLAIMED, GAS CREDITED, VOTE, FEE, BLOCK REWARD)
+  --events FILE    one line per event (SENT, RECEIVED, GAS CLAIMED, GAS CREDITED, VOTE, FEE, BLOCK REWARD),
+                   with the token id of each NFT line
   --json FILE      rows, events, opening/closing balances and checks
   --compare FILE   check a Neon Wallet CSV export of the same account and dates against the chain
   --rpc URL        RPC node (repeatable for failover); default: the public COZ mainnet nodes
@@ -252,10 +299,14 @@ Run on mainnet on 2026-12-12, same account and dates (`NiD9ny9t…`, 2026-11-24.
 | Step | RPC method | NeoGo 0.124.0 | neo-cli 3.10.2 |
 |---|---|---|---|
 | block range | `getblockcount`, `getblockhash`, `getblockheader` | works | works |
-| transfer log | `getnep17transfers` (with a page number) | works | works below 1,000 entries per 30-day window; above that it ignores the page and the run stops: `the node ignores the page parameter …` (busy account `NdJbpKzs…`, 2026-12-01..02, exit 2) |
+| transfer log | `getnep17transfers`, `getnep11transfers` (with a page number) | works | works below 1,000 entries per 30-day window; above that it ignores the page and the run stops: `the node ignores the page parameter …` (busy account `NdJbpKzs…`, 2026-12-01..02, exit 2) |
 | fees | fee burns in the transfer log, `getblock` | works (`1 fee burn(s) matched`) | `[FAIL] fees`: the TokensTracker log has no fee burns, so the run says so instead of exporting wrong fees (exit 1) |
 | fee payer, votes, faults | `getrawtransaction`, `getapplicationlog` | works | works |
-| balance check | `invokefunctionhistoric balanceOf` | works (`balances reconcile`) | `[skip] … this node has no invokefunctionhistoric, which only NeoGo serves` (0.3.0 printed the node's stack trace) |
+| balance check | `invokefunctionhistoric balanceOf` (and `ownerOf` for NFTs) | works (`balances reconcile`) | `[skip] … this node has no invokefunctionhistoric, which only NeoGo serves` (0.3.0 printed the node's stack trace) |
+
+The NEP-11 steps were run on NeoGo 0.124.0 (`mainnet1.neo.coz.io`, the GhostMarket week above, 2026-12-15);
+neo-cli 3.10.2 answered `getnep11transfers` for `NiD9ny9t…` (no NFTs), and has no `invokefunctionhistoric` for the
+`ownerOf` check either.
 
 So on neo-cli the run never claims a reconciled ledger: it exits 1 or 2. `tests/fixtures/csharp-1124-1127.json`
 holds the recorded neo-cli answers.
@@ -266,7 +317,8 @@ holds the recorded neo-cli answers.
   (`mainnet1..5.neo.coz.io`). A C# node with the TokensTracker plugin does not log fee burns, so fees and
   fee-only transactions cannot be found there; the run says so and fails the fee check instead of exporting
   wrong fees. Public C# nodes also lack `invokefunctionhistoric`.
-- NEP-17 tokens only (NEO, GAS and any NEP-17 token). NEP-11 (NFT) transfers are not included.
+- NEP-17 tokens and NEP-11 NFTs. NFT token ids are given in hex as the node reports them (a collection's own
+  naming, such as an integer id, is not decoded).
 - A vote is recognized when this account sent the transaction. A vote signed by this account inside a
   transaction someone else sent shows as a `claim`.
 - A token contract that was destroyed before the end of the range cannot be checked (`[skip]`, exit code 2).
