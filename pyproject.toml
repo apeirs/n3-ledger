@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "n3-ledger"
-version = "0.3.1"
-description = "Per-account Neo N3 ledger export: one row per transaction with fee payer, claimed GAS and votes, checked against historic balances"
+version = "0.4.0"
+description = "Per-account Neo N3 ledger export (NEP-17 and NEP-11): one row per transaction with fee payer, claimed GAS, votes and NFT token ids, checked against historic balances"
 readme = "README.md"
 license = "Apache-2.0"
 requires-python = ">=3.10"

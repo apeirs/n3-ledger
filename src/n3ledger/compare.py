@@ -5,11 +5,16 @@ Date;Block;Transaction ID;Transaction Sender;Network fee;System fee;Contract nam
 Token ID;Standards). Each line is one token movement with an unsigned amount; From/To give the direction. Amounts
 are compared per transaction and token, as the change of this account's balance without fees
 (CityOfZion/neon-wallet-desktop#440: transactions and parts of transactions missing depending on the window).
+NEP-11 lines are also compared by token id: per transaction and contract, the export's (token id, direction) pairs
+must be the chain's.
 """
 
 from __future__ import annotations
 
+import base64
+import binascii
 import csv
+from collections import Counter
 from dataclasses import dataclass, field
 from decimal import Decimal, InvalidOperation
 
@@ -37,7 +42,7 @@ class Comparison:
     path: str
     lines: int = 0
     txids: int = 0
-    nep11: int = 0  # NEP-11 lines, not compared (n3-ledger covers NEP-17)
+    nep11: int = 0  # NEP-11 lines (compared per contract by amount, and by token id and direction)
     diffs: list[Diff] = field(default_factory=list)
     fee_lines: int = 0  # export lines that show a fee
     own_fees: Decimal = Decimal(0)  # fees shown for transactions this account sent
@@ -70,14 +75,15 @@ def compare(led: Ledger, path: str) -> Comparison:
     me = led.address
     cmp = Comparison(path)
     export: dict[tuple[str, str], Decimal] = {}  # (txid, asset) -> signed change for this account
+    export_ids: dict[tuple[str, str], Counter] = {}  # (txid, NEP-11 asset) -> (token id hex, +1 in / -1 out)
     meta: dict[str, tuple[str, str]] = {}  # txid -> (time, block)
     fees: dict[str, tuple[str, Decimal]] = {}  # txid -> (sender, network + system fee)
     for n, line in enumerate(read_neon_csv(path), start=2):
         cmp.lines += 1
         txid = line["Transaction ID"].lower()
-        if line.get("Token ID"):
+        tid = line.get("Token ID")
+        if tid:
             cmp.nep11 += 1
-            continue
         meta.setdefault(txid, (line["Date"], line.get("Block", "")))
         fee = _dec(line["Network fee"], "Network fee", n) + _dec(line["System fee"], "System fee", n)
         if fee:
@@ -87,6 +93,8 @@ def compare(led: Ledger, path: str) -> Comparison:
         sign = (line["To"] == me) - (line["From"] == me)
         key = (txid, line["Contract hash"].lower())
         export[key] = export.get(key, Decimal(0)) + sign * amount
+        if tid and sign:
+            export_ids.setdefault(key, Counter())[(_hex_id(tid), sign)] += 1
     cmp.txids = len(meta)
 
     sym = {h: a.symbol for h, a in led.assets.items()}
@@ -110,6 +118,11 @@ def compare(led: Ledger, path: str) -> Comparison:
             c, e = amounts.get(a, Decimal(0)), export.pop((r.txid, a), Decimal(0))
             if c != e:
                 diff(r, a, c, e, "differs")
+                continue
+            chain_ids = Counter((t, 1 if v > 0 else -1) for x, v, _p, t in r.legs if x == a and t)
+            got = export_ids.get((r.txid, a), Counter())
+            if (chain_ids or got) and chain_ids != got:
+                diff(r, a, c, e, "differs", f"token id: chain {_ids(chain_ids)}, export {_ids(got)}")
     for (txid, a), e in export.items():  # transactions the ledger does not have
         if e:
             t, b = meta[txid]
@@ -134,14 +147,27 @@ def compare(led: Ledger, path: str) -> Comparison:
     outside = len({d.txid for d in cmp.diffs if d.note == "outside --from/--to"})
     if cmp.diffs or cmp.fee_diffs:
         detail = (f"{missing} transaction(s) of the chain missing from the export, {differs} with a different "
-                  f"amount, {extra} in the export but not in the ledger"
+                  f"amount{' or NFT token id' if cmp.nep11 else ''}, {extra} in the export but not in the ledger"
                   + (f" ({outside} outside --from/--to)" if outside else "")
                   + (f", {len(cmp.fee_diffs)} own fee(s) differ" if cmp.fee_diffs else ""))
         led.checks.append(Check("compare", False, detail))
     else:
-        led.checks.append(Check("compare", True, f"{cmp.txids} transaction(s), {cmp.lines - cmp.nep11} line(s): "
-                                                 f"every amount matches the chain"))
+        led.checks.append(Check("compare", True, f"{cmp.txids} transaction(s), {cmp.lines} line(s): "
+                                                 "every amount" + (" and NFT token id" if cmp.nep11 else "")
+                                                 + " matches the chain"))
     return cmp
+
+
+def _ids(ids: Counter) -> str:
+    return " ".join(f"{'+' if d > 0 else '-'}#{t}" for t, d in sorted(ids.elements())) or "none"
+
+
+def _hex_id(tid: str) -> str:
+    """Neon's Token ID (base64, as the RPC gives it) as hex, like the ledger; an undecodable one stays as it is."""
+    try:
+        return base64.b64decode(tid, validate=True).hex()
+    except (binascii.Error, ValueError):
+        return tid
 
 
 def _inside(t: str, led: Ledger) -> bool:
