@@ -32,7 +32,7 @@ class AcceptanceTests(unittest.TestCase):
     def test_payout_row(self):
         r = self.rows[PAYOUT]
         self.assertEqual(r.kind, "transfer")
-        self.assertEqual([(a, v) for a, v, _ in r.legs],
+        self.assertEqual([(a, v) for a, v, _, _ in r.legs],
                          [(NEO, -131), (NEO, -121), (NEO, -121), (NEO, -84), (NEO, -10)])
         self.assertEqual(r.deltas, {NEO: -467})
         self.assertEqual(r.claimed, 464576)  # auto-claimed GAS, minted in the same transaction

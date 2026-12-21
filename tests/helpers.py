@@ -54,3 +54,5 @@ def run_cli(*argv: str) -> tuple[int, str, str]:
     with redirect_stdout(out), redirect_stderr(err):
         code = main(list(argv))
     return code, out.getvalue(), err.getvalue()
+GHOSTMARKET = "Ndr9zZP9R2bzHN62skQMEpQufLYuGXBucV"  # GhostMarket exchange contract (NFT escrow), mainnet
+GHOSTMARKET_CASE = ("ghostmarket-1014-1021.json", GHOSTMARKET, "2024-10-14", "2024-10-21")
