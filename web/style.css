@@ -17,6 +17,7 @@ table { border-collapse: collapse; font-size: .875rem; font-variant-numeric: tab
 th, td { padding: .35rem .75rem .35rem 0; border-bottom: 1px solid var(--line); text-align: left; white-space: nowrap; }
 .num { text-align: right; }
 td.id { font-family: ui-monospace, monospace; font-size: .8rem; }
+#what { overflow-wrap: anywhere; }
 #verdict { font-weight: 600; }
 .ok { color: var(--ok); } .bad { color: var(--bad); } .warn { color: var(--warn); }
 ul { padding-left: 1.2rem; } li { overflow-wrap: anywhere; }

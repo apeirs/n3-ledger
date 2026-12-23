@@ -24,5 +24,6 @@ L.build(rpc, address, from, to).then((led) => {
   const totals = L.totals(led).map((t) => ({ symbol: t.asset.symbol, adds: typeof t.opening !== "bigint" || typeof t.closing !== "bigint"
     ? null : t.opening + t.received - t.sent + t.claimed - t.fees === t.closing }));
   console.log(JSON.stringify({ events: L.eventsCsv(led), rows: L.rowsCsv(led), checks: led.checks, failed: L.failed(led),
-                               verified: L.verified(led), totals }));
+                               verified: L.verified(led), totals,
+                               unfinished: led.unfinished, lastTime: led.lastTime }));
 }).catch((e) => { console.log(JSON.stringify({ error: e.message })); });

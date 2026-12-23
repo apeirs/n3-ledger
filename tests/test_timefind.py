@@ -1,6 +1,6 @@
 import unittest
 
-from n3ledger.timefind import DAY_MS, day_range, parse_day, windows
+from n3ledger.timefind import DAY_MS, block_span, day_range, parse_day, windows
 
 
 class TimeTests(unittest.TestCase):
@@ -27,6 +27,17 @@ class TimeTests(unittest.TestCase):
             self.assertEqual(c, b + 1)
         self.assertTrue(all(b - a < 30 * DAY_MS for a, b in ws))
         self.assertEqual(len(ws), 13)  # 365 days
+
+    def test_a_range_past_the_newest_block_is_unfinished(self):
+        class Chain:  # blocks 0..100, one per second
+            def call(self, _method, _params=()):
+                return 101
+
+            def batch(self, reqs, lane=0):
+                return [{"time": 1000 * p[0]} for _m, p in reqs]
+        self.assertEqual(block_span(Chain(), 10_000, 50_500), (10, 10_000, 50, 50_000, False))
+        self.assertEqual(block_span(Chain(), 10_000, 100_000), (10, 10_000, 100, 100_000, False))
+        self.assertEqual(block_span(Chain(), 10_000, 100_001), (10, 10_000, 100, 100_000, True))
 
     def test_short_range_is_one_window(self):
         lo, hi = day_range("2026-11-24", "2026-11-27")

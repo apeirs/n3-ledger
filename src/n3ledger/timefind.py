@@ -71,8 +71,9 @@ def last_block_at(rpc: Any, target: int, tip: int) -> tuple[int, int] | None:
     return lo, t[lo]
 
 
-def block_span(rpc: Any, lo_ms: int, hi_ms: int) -> tuple[int, int, int, int] | None:
-    """Blocks whose time is in [lo_ms, hi_ms]: (first, first time, last, last time), or None if there are none."""
+def block_span(rpc: Any, lo_ms: int, hi_ms: int) -> tuple[int, int, int, int, bool] | None:
+    """Blocks whose time is in [lo_ms, hi_ms]: (first, first time, last, last time, whether the range reaches past the
+    newest block), or None if there are none."""
     tip = int(rpc.call("getblockcount")) - 1
     before = last_block_at(rpc, lo_ms - 1, tip)
     first = 0 if before is None else before[0] + 1
@@ -80,7 +81,7 @@ def block_span(rpc: Any, lo_ms: int, hi_ms: int) -> tuple[int, int, int, int] | 
     if last is None or first > last[0]:
         return None
     first_time = _times(rpc, [first])[first]
-    return first, first_time, last[0], last[1]
+    return first, first_time, last[0], last[1], last[0] == tip and last[1] < hi_ms
 
 
 def windows(lo_ms: int, hi_ms: int, days: int = 30) -> list[tuple[int, int]]:

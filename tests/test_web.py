@@ -16,7 +16,8 @@ from n3ledger import __version__
 from n3ledger.cli import write_csv, write_events_csv
 from n3ledger.codec import to_address, to_hash
 from n3ledger.ledger import GAS, LedgerError, build
-from n3ledger.rpc import NETWORKS, ReplayRpc
+from n3ledger.rpc import NETWORKS, RecordingRpc, ReplayRpc
+from n3ledger.timefind import parse_day
 
 NODE = shutil.which("node")
 WEB = os.path.join(HERE, "..", "web")
@@ -27,6 +28,27 @@ CASES = [ACCEPT, FULL, BUSY_CASE, COMMITTEE_CASE, CSHARP, GHOSTMARKET_CASE,
 def read(name):
     with open(os.path.join(WEB, name), encoding="utf-8") as fh:
         return fh.read()
+
+
+class QuietChain:
+    """An hourly chain whose newest block is from 2026-12-22 13:00Z, and an account nothing ever happened on."""
+    lanes = 1
+    start = parse_day("2026-11-01")
+
+    def call(self, method, params=()):
+        if method == "getblockcount":
+            return (parse_day("2026-12-22T13:00Z") - self.start) // 3_600_000 + 1
+        if method == "getblockheader":
+            return {"time": self.start + params[0] * 3_600_000}
+        if method.endswith("transfers"):
+            return {"sent": [], "received": []}
+        if method.endswith("balances"):
+            return {"balance": []}
+        symbol = {"type": "ByteString", "value": base64.b64encode(b"GAS" if params[0] == GAS else b"NEO").decode()}
+        return {"state": "HALT", "stack": [symbol if params[1] == "symbol" else {"type": "Integer", "value": "0"}]}
+
+    def batch(self, reqs, lane=0):
+        return [self.call(m, p) for m, p in reqs]
 
 
 @unittest.skipUnless(NODE, "needs node to run the browser code")
@@ -47,7 +69,7 @@ class SameAsPython(unittest.TestCase):
                 return str(exc), js
             write_csv(led, path("rows.csv"))
             write_events_csv(led, path("events.csv"))
-            out = {"checks": [{"name": c.name, "ok": c.ok, "detail": c.detail} for c in led.checks]}
+            out = {"unfinished": led.unfinished, "lastTime": led.last_time, "checks": [{"name": c.name, "ok": c.ok, "detail": c.detail} for c in led.checks]}
             for k in ("rows", "events"):
                 with open(path(k + ".csv"), encoding="utf-8", newline="") as fh:
                     out[k] = fh.read()
@@ -56,7 +78,7 @@ class SameAsPython(unittest.TestCase):
     def same(self, t, addr, start, end):
         py, js = self.both(t, addr, start, end)
         self.assertNotIn("error", js)
-        for k in ("events", "rows", "checks"):
+        for k in ("events", "rows", "checks", "unfinished", "lastTime"):
             self.assertEqual(js[k], py[k])
         return js
 
@@ -128,6 +150,57 @@ class SameAsPython(unittest.TestCase):
         t[key] = {"state": "FAULT", "stack": [], "exception": "x"}
         self.same(t, *GHOSTMARKET_CASE[1:])
 
+    def test_a_range_that_is_not_over(self):
+        rec = RecordingRpc(QuietChain())
+        led = build(rec, ME, "2026-12-01", "2026-12-23")
+        self.assertTrue(led.unfinished and led.verified())
+        self.assertTrue(self.same(rec.tape, ME, "2026-12-01", "2026-12-23")["unfinished"])
+        rec = RecordingRpc(QuietChain())
+        build(rec, ME, "2026-12-01", "2026-12-21")
+        self.assertFalse(self.same(rec.tape, ME, "2026-12-01", "2026-12-21")["unfinished"])
+
+    def test_a_token_missing_from_the_log(self):
+        t = tape(FULL[0])
+        for k, v in t.items():
+            if k.startswith('["getnep17transfers"'):
+                v["received"] = [e for e in v["received"] if not e["assethash"].startswith("0x90591d")]
+        self.assertTrue(self.same(t, *FULL[1:])["failed"])
+        next(b for b in t[f'["getnep17balances",["{ME}"]]']["balance"]
+             if b["assethash"].startswith("0x90591d"))["lastupdatedblock"] = 15_500_000
+        self.assertIn("went from 0 to 33000000000", str(self.same(t, *FULL[1:])["checks"]))
+        t[f'["getnep17balances",["{ME}"]]'] = {"__error__": "Method not found", "code": -32601}
+        self.assertFalse(self.same(t, *FULL[1:])["verified"])
+
+    def test_odd_balances_and_decimals(self):
+        def b64(b):
+            return base64.b64encode(b).decode()
+        items = [{"type": "Any", "value": None}, {"type": "Boolean", "value": True}, {"type": "Array", "value": []},
+                 {"type": "ByteString", "value": ""}, {"type": "ByteString", "value": b64(b"\x00\x5a\xf3\xae\x07")},
+                 {"type": "Buffer", "value": b64(b"\xff\xff")}, {"type": "ByteString", "value": b64(b"a" * 33)},
+                 {"type": "Integer", "value": "-5"}]
+        for part in ('["invokefunctionhistoric",[15398900,"0x90591d', '["invokefunction",["0x90591dbfddd3c5a8e8fd0b5c8eb4a904e13a4c32","decimals"'):
+            for item in items[:7] if "decimals" in part else items:
+                with self.subTest(part=part[:20], item=item):
+                    t = tape(FULL[0])
+                    t[next(k for k in t if k.startswith(part))]["stack"] = [item]
+                    self.same(t, *FULL[1:])
+
+    def test_a_fault_without_a_message(self):
+        t = tape(FULL[0])
+        t[next(k for k in t if k.startswith('["invokefunctionhistoric",[15398900,"0x90591d'))] = {"state": "FAULT", "stack": []}
+        self.assertIn("balanceOf faulted: None", str(self.same(t, *FULL[1:])["checks"]))
+
+    def test_same_symbols(self):
+        for sym in ("GAS", "gas ", "G\u200bAS", "N3"):
+            with self.subTest(sym):
+                t = tape(GHOSTMARKET_CASE[0])
+                for k in t:
+                    if '"symbol"' in k and GAS not in k and "ef4073a0" not in k:
+                        t[k]["stack"][0]["value"] = base64.b64encode(sym.encode()).decode()
+                js = self.same(t, *GHOSTMARKET_CASE[1:])
+                self.assertEqual(len({x["symbol"] for x in js["totals"]}), 4)
+                self.assertIn(f"{sym} 0x", js["rows"].split("\r\n")[0])
+
     def test_bad_input_is_refused_like_python(self):
         t = tape(ACCEPT[0])
         for addr, a, b in ((ME[:-1] + "q", "2026-11-24", "2026-11-27"), ("", "2026-11-24", "2026-11-27"),
@@ -148,6 +221,9 @@ class SameAsPython(unittest.TestCase):
 
 
 class Page(unittest.TestCase):
+    def test_the_page_uses_only_ids_it_has(self):
+        self.assertEqual(set(re.findall(r'\$\("([\w-]+)"\)', read("app.js"))) - set(re.findall(r'id="([\w-]+)"', read("index.html"))), set())
+
     def test_versions_match(self):
         self.assertIn(f'const VERSION = "{__version__}";', read("ledger.js"))
 

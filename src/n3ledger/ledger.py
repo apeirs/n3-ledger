@@ -14,6 +14,8 @@ Sources, all public JSON-RPC:
 from __future__ import annotations
 
 import base64
+import re
+from collections import Counter
 from dataclasses import dataclass, field
 from typing import Any, Callable
 
@@ -92,6 +94,7 @@ class Ledger:
     closing: dict[str, int | None] = field(default_factory=dict)
     checks: list[Check] = field(default_factory=list)
     entries: int = 0  # raw transfer-log entries read
+    unfinished: bool = False  # the range reaches past the newest block, so more may still happen in it
 
     def ok(self) -> bool:
         return all(c.ok is not False for c in self.checks)
@@ -142,11 +145,27 @@ def _asset_info(rpc: Any, hashes: list[str], nep11: set[str]) -> dict[str, Asset
         sym_r, dec_r = res[2 * i], res[2 * i + 1]
         try:
             sym = stack_value(sym_r["stack"][0]).decode("utf-8", "replace")
-            dec = int(stack_value(dec_r["stack"][0]))
+            dec = stack_value(dec_r["stack"][0])
+            if type(dec) is not int:
+                raise ValueError("decimals is not an Integer")
         except (TypeError, KeyError, IndexError, ValueError, AttributeError):
             sym, dec = h[:10], 0
         out[h] = Asset(h, sym, dec, h in nep11)
+    # Any contract may call itself "GAS": of tokens with the same symbol only the native one keeps it bare.
+    def plain(a: Asset) -> str:  # without spaces, invisible characters and case
+        return re.sub(r"[^!-~]", "", a.symbol).upper()
+    seen = Counter(plain(a) for a in out.values())
+    for a in [a for a in out.values() if a.hash not in (NEO, GAS) and seen[plain(a)] > 1]:
+        a.symbol = f"{a.symbol} {a.hash}"
     return out
+
+
+def _integer(item: dict[str, Any]) -> int | None:
+    """A balance as the VM would read it (Integer, or up to 32 little-endian bytes); None if it is not a number."""
+    v = stack_value(item)
+    if type(v) is int:
+        return v
+    return int.from_bytes(v, "little", signed=True) if isinstance(v, bytes) and len(v) <= 32 else None
 
 
 def _balances(rpc: Any, height: int, address: str, assets: list[str], opening: bool) -> dict[str, int | str]:
@@ -174,7 +193,8 @@ def _balances(rpc: Any, height: int, address: str, assets: list[str], opening: b
             else:
                 out[a] = f"balanceOf faulted: {exc}"
         else:
-            out[a] = int(stack_value(r["stack"][0]))
+            n = _integer(r["stack"][0])
+            out[a] = f"balanceOf gave {r['stack'][0].get('type')}, not a number" if n is None else n
     return out
 
 
@@ -193,7 +213,7 @@ def build(rpc: Any, ref: str, start: str, end: str, check: bool = True,
     if span is None:
         led.checks.append(Check("range", None, "no blocks in this date range"))
         return led
-    led.first_block, led.first_time, led.last_block, led.last_time = span
+    led.first_block, led.first_time, led.last_block, led.last_time, led.unfinished = span
     progress(f"blocks {led.first_block:,}..{led.last_block:,} ({when(led.first_time)} .. {when(led.last_time)})")
 
     entries = fetch_transfers(rpc, address, led.first_time, led.last_time, progress)
@@ -321,6 +341,7 @@ def build(rpc: Any, ref: str, start: str, end: str, check: bool = True,
     led.assets = _asset_info(rpc, assets, {e["assethash"] for e in nfts})
     if check:
         reconcile(rpc, led, progress)
+        check_other_tokens(rpc, led, progress)
         check_owners(rpc, led, progress)
     return led
 
@@ -414,6 +435,44 @@ def reconcile(rpc: Any, led: Ledger, progress: Callable[[str], None] = lambda _m
                                     f"but balanceOf after block {led.last_block:,} is {asset.fmt(c)} "
                                     f"(difference {asset.fmt(c - o - moved)}): rows are missing or wrong"))
 
+
+
+def check_other_tokens(rpc: Any, led: Ledger, progress: Callable[[str], None] = lambda _m: None) -> None:
+    """A token the transfer log never mentions has no row and so no balance check. The node's balance list names every
+    token the account holds today and the block it last moved in: none of the others may have moved in the range."""
+    name = "other tokens"
+    moved: dict[str, int] = {}  # contract -> block of its last transfer for this account, 0 = there never was one
+    try:
+        for method in ("getnep17balances", "getnep11balances"):
+            for b in rpc.call(method, [led.address]).get("balance") or []:
+                blocks = [int(x.get("lastupdatedblock") or 0) for x in b.get("tokens") or [b]]
+                moved[b["assethash"].lower()] = max(blocks)
+    except RpcError as exc:
+        led.checks.append(Check(name, None, f"not verifiable on this node ({exc})"))
+        return
+    others = sorted(set(moved) - set(led.assets))
+    lost = [f"{a} last moved in block {moved[a]:,}, inside these dates" for a in others
+            if led.first_block <= moved[a] <= led.last_block]
+    later = [a for a in others if moved[a] > led.last_block]  # moved since; what it held in the range is on chain
+    unknown = []
+    if later:
+        progress(f"checking {len(later)} token(s) that moved after these dates")
+        before = _balances(rpc, led.first_block - 1, led.address, later, opening=True)
+        after = _balances(rpc, led.last_block, led.address, later, opening=True)  # not deployed yet = held nothing
+        for a in later:
+            if isinstance(before[a], str) or isinstance(after[a], str):
+                unknown.append(f"{a}: {before[a] if isinstance(before[a], str) else after[a]}")
+            elif before[a] != after[a]:
+                lost.append(f"{a} went from {before[a]} to {after[a]} (smallest units)")
+    fake = [a for a in others if not moved[a]]
+    if lost:
+        led.checks.append(Check(name, False, "the transfer log has no entry for " + "; ".join(lost)))
+    elif unknown:
+        led.checks.append(Check(name, None, f"not verifiable on this node ({unknown[0]})"))
+    else:
+        led.checks.append(Check(name, True, f"{len(others) - len(fake)} more held today, none moved in these dates" + (
+            f"; ignored {len(fake)} that report a balance but were never transferred to this account, as fake tokens do: "
+            + ", ".join(fake) if fake else "")))
 
 
 def check_owners(rpc: Any, led: Ledger, progress: Callable[[str], None] = lambda _m: None) -> None:

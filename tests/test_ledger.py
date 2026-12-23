@@ -1,3 +1,4 @@
+import base64
 import json
 import unittest
 
@@ -49,7 +50,7 @@ class AcceptanceTests(unittest.TestCase):
         self.assertEqual(r.fee_payer, "NiYfNbJXhHs9WvuP2PWR5RFR9VCjdGn69w")
 
     def test_balances_reconcile(self):
-        self.assertEqual(checks(self.led), {"fees": True, "balance NEO": True, "balance GAS": True})
+        self.assertEqual(checks(self.led), {"fees": True, "balance NEO": True, "balance GAS": True, "other tokens": True})
         self.assertEqual(self.led.opening, {NEO: 1, GAS: 2733331395})
         self.assertEqual(self.led.closing, {NEO: 1437, GAS: 2732724627})
         self.assertTrue(self.led.verified())
@@ -72,7 +73,7 @@ class TamperTests(unittest.TestCase):
             res = t[transfers_key(t)]
             res["received"] = [e for e in res["received"] if e["amount"] != "52965"]
         led = run(ACCEPT, edit)
-        self.assertEqual(checks(led), {"fees": True, "balance NEO": True, "balance GAS": False})
+        self.assertEqual(checks(led), {"fees": True, "balance NEO": True, "balance GAS": False, "other tokens": True})
         detail = [c.detail for c in led.checks if c.name == "balance GAS"][0]
         self.assertIn("difference 0.00052965", detail)
 
@@ -107,13 +108,98 @@ class TamperTests(unittest.TestCase):
             for k in [k for k in t if k.startswith('["invokefunctionhistoric"')]:
                 t[k] = {"__error__": "invokefunctionhistoric: Method not found", "code": -32601}
         led = run(ACCEPT, edit)
-        self.assertEqual(checks(led), {"fees": True, "balance NEO": None, "balance GAS": None})
+        self.assertEqual(checks(led), {"fees": True, "balance NEO": None, "balance GAS": None, "other tokens": True})
         self.assertTrue(led.ok())
         self.assertFalse(led.verified())
 
     def test_no_check(self):
         led = run(ACCEPT, check=False)
         self.assertEqual(checks(led), {"fees": True})
+
+
+NGASX = "0x90591dbfddd3c5a8e8fd0b5c8eb4a904e13a4c32"
+
+
+class OtherTokensTests(unittest.TestCase):
+    """A token that is missing from the transfer log altogether has no row, so only the node's balance list shows it."""
+
+    @staticmethod
+    def lose_ngasx(t):
+        for k, v in t.items():
+            if k.startswith('["getnep17transfers"'):
+                v["received"] = [e for e in v["received"] if e["assethash"] != NGASX]
+
+    def detail(self, led):
+        return [(c.ok, c.detail) for c in led.checks if c.name == "other tokens"][0]
+
+    def test_a_token_missing_from_the_log_fails(self):
+        led = run(FULL, self.lose_ngasx)
+        self.assertNotIn(NGASX, led.assets)
+        ok, text = self.detail(led)
+        self.assertIs(ok, False)
+        self.assertIn(f"no entry for {NGASX} last moved in block 13,839,237", text)
+        self.assertFalse(led.ok())
+
+    def test_it_also_fails_when_the_token_moved_again_later(self):
+        def edit(t):
+            self.lose_ngasx(t)
+            for b in t[f'["getnep17balances",["{ME}"]]']["balance"]:
+                if b["assethash"] == NGASX:
+                    b["lastupdatedblock"] = 15_500_000  # after the range: now only the historic balances can tell
+        ok, text = self.detail(run(FULL, edit))
+        self.assertIs(ok, False)
+        self.assertIn(f"{NGASX} went from 0 to 33000000000", text)
+
+    def test_a_missing_nft_collection_fails(self):
+        def edit(t):
+            t[f'["getnep11balances",["{ME}"]]'] = {"balance": [
+                {"assethash": "0x" + "ab" * 20, "tokens": [{"lastupdatedblock": 1}, {"lastupdatedblock": 15_200_000}]}]}
+        self.assertIs(self.detail(run(ACCEPT, edit))[0], False)
+
+    def test_tokens_that_only_claim_a_balance_are_named_and_do_not_fail(self):
+        ok, text = self.detail(run(ACCEPT))
+        self.assertIs(ok, True)
+        self.assertIn("ignored 2 that report a balance but were never transferred to this account", text)
+
+    def test_a_node_without_the_list_is_not_a_pass(self):
+        def edit(t):
+            t[f'["getnep17balances",["{ME}"]]'] = {"__error__": "getnep17balances: Method not found", "code": -32601}
+        led = run(ACCEPT, edit)
+        self.assertIsNone(self.detail(led)[0])
+        self.assertFalse(led.verified())
+
+
+class OddTokenTests(unittest.TestCase):
+    """What one token answers must not spoil the rest."""
+
+    @staticmethod
+    def answer(stack_item):
+        def edit(t):
+            for k, v in t.items():
+                if k.startswith('["invokefunctionhistoric",[15398900,"' + NGASX):
+                    v["stack"] = [stack_item]
+        return edit
+
+    def test_a_balance_that_is_not_a_number(self):
+        led = run(FULL, self.answer({"type": "Any", "value": None}))
+        c = checks(led)
+        self.assertIsNone(c["balance ngasx.com"])
+        self.assertTrue(c["balance NEO"] and c["balance GAS"])
+        self.assertIn("balanceOf gave Any, not a number", str(led.checks))
+
+    def test_a_balance_as_bytes_is_read_like_the_vm_reads_it(self):
+        raw = base64.b64encode((33_000_000_000).to_bytes(5, "little")).decode()
+        self.assertTrue(checks(run(FULL, self.answer({"type": "ByteString", "value": raw})))["balance ngasx.com"])
+
+    def test_a_token_that_calls_itself_gas_carries_its_contract(self):
+        for name in ("GAS", "gas", " GAS", "G\u200bAS"):
+            with self.subTest(name):
+                def edit(t):
+                    t[f'["invokefunction",["{NGASX}","symbol",[]]]']["stack"][0]["value"] = \
+                        base64.b64encode(name.encode()).decode()
+                led = run(FULL, edit)
+                self.assertEqual((led.assets[GAS].symbol, led.assets[NGASX].symbol), ("GAS", f"{name} {NGASX}"))
+                self.assertTrue(led.verified())
 
 
 class HistoryTests(unittest.TestCase):

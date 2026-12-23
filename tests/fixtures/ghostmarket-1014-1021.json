@@ -1250,6 +1250,325 @@
 "index": 9535720,
 "time": 1777833830193
 },
+"[\"getnep11balances\",[\"Ndr9zZP9R2bzHN62skQMEpQufLYuGXBucV\"]]": {
+"balance": [
+{
+"assethash": "0x76bf3b30bf85ad21f8650cf54963b872072b8bc0",
+"tokens": [
+{
+"lastupdatedblock": 8530636
+},
+{
+"lastupdatedblock": 8530636
+},
+{
+"lastupdatedblock": 8530636
+},
+{
+"lastupdatedblock": 8530636
+},
+{
+"lastupdatedblock": 8530636
+}
+]
+},
+{
+"assethash": "0x9e62a71bf7b46c81568ad252fdf00c14b70989c4",
+"tokens": [
+{
+"lastupdatedblock": 6739320
+},
+{
+"lastupdatedblock": 6739320
+},
+{
+"lastupdatedblock": 6739320
+},
+{
+"lastupdatedblock": 6739320
+},
+{
+"lastupdatedblock": 6739320
+},
+{
+"lastupdatedblock": 6739320
+},
+{
+"lastupdatedblock": 6739320
+},
+{
+"lastupdatedblock": 6739320
+},
+{
+"lastupdatedblock": 6739320
+},
+{
+"lastupdatedblock": 6739320
+},
+{
+"lastupdatedblock": 6739320
+},
+{
+"lastupdatedblock": 6739320
+},
+{
+"lastupdatedblock": 6739320
+},
+{
+"lastupdatedblock": 6739320
+},
+{
+"lastupdatedblock": 6739320
+},
+{
+"lastupdatedblock": 6739320
+},
+{
+"lastupdatedblock": 6739320
+},
+{
+"lastupdatedblock": 6739320
+},
+{
+"lastupdatedblock": 6739320
+},
+{
+"lastupdatedblock": 6739320
+},
+{
+"lastupdatedblock": 6739320
+},
+{
+"lastupdatedblock": 6739320
+},
+{
+"lastupdatedblock": 6739320
+},
+{
+"lastupdatedblock": 6739320
+},
+{
+"lastupdatedblock": 6739320
+},
+{
+"lastupdatedblock": 6739320
+},
+{
+"lastupdatedblock": 6739320
+},
+{
+"lastupdatedblock": 6739320
+},
+{
+"lastupdatedblock": 6739320
+},
+{
+"lastupdatedblock": 6739320
+},
+{
+"lastupdatedblock": 6739320
+},
+{
+"lastupdatedblock": 6739320
+},
+{
+"lastupdatedblock": 6739320
+},
+{
+"lastupdatedblock": 6739320
+},
+{
+"lastupdatedblock": 6739320
+},
+{
+"lastupdatedblock": 6739320
+},
+{
+"lastupdatedblock": 6739320
+},
+{
+"lastupdatedblock": 6739320
+},
+{
+"lastupdatedblock": 6739320
+},
+{
+"lastupdatedblock": 6739320
+},
+{
+"lastupdatedblock": 6739320
+},
+{
+"lastupdatedblock": 6739320
+},
+{
+"lastupdatedblock": 6739320
+},
+{
+"lastupdatedblock": 6739320
+},
+{
+"lastupdatedblock": 6739320
+},
+{
+"lastupdatedblock": 6739320
+},
+{
+"lastupdatedblock": 6739320
+},
+{
+"lastupdatedblock": 6739320
+},
+{
+"lastupdatedblock": 6739320
+},
+{
+"lastupdatedblock": 6739320
+},
+{
+"lastupdatedblock": 6739320
+},
+{
+"lastupdatedblock": 6739320
+},
+{
+"lastupdatedblock": 6739320
+},
+{
+"lastupdatedblock": 6739320
+},
+{
+"lastupdatedblock": 6739320
+},
+{
+"lastupdatedblock": 6739320
+},
+{
+"lastupdatedblock": 6739320
+},
+{
+"lastupdatedblock": 6739320
+},
+{
+"lastupdatedblock": 6739320
+},
+{
+"lastupdatedblock": 6739320
+},
+{
+"lastupdatedblock": 6739320
+},
+{
+"lastupdatedblock": 6739320
+},
+{
+"lastupdatedblock": 6739320
+},
+{
+"lastupdatedblock": 6739320
+},
+{
+"lastupdatedblock": 6739320
+},
+{
+"lastupdatedblock": 6739320
+},
+{
+"lastupdatedblock": 6739320
+},
+{
+"lastupdatedblock": 6739320
+},
+{
+"lastupdatedblock": 6739320
+},
+{
+"lastupdatedblock": 6739320
+},
+{
+"lastupdatedblock": 6739320
+},
+{
+"lastupdatedblock": 6739320
+},
+{
+"lastupdatedblock": 6739320
+},
+{
+"lastupdatedblock": 6739320
+},
+{
+"lastupdatedblock": 6739320
+},
+{
+"lastupdatedblock": 6739320
+},
+{
+"lastupdatedblock": 6739320
+},
+{
+"lastupdatedblock": 6739320
+},
+{
+"lastupdatedblock": 6739320
+},
+{
+"lastupdatedblock": 6739320
+},
+{
+"lastupdatedblock": 6739320
+},
+{
+"lastupdatedblock": 6739320
+},
+{
+"lastupdatedblock": 6739320
+},
+{
+"lastupdatedblock": 6739320
+}
+]
+},
+{
+"assethash": "0x9f344fe24c963d70f5dcf0cfdeb536dc9c0acb3a",
+"tokens": [
+{
+"lastupdatedblock": 6747286
+},
+{
+"lastupdatedblock": 6747286
+},
+{
+"lastupdatedblock": 6747286
+},
+{
+"lastupdatedblock": 6747286
+},
+{
+"lastupdatedblock": 6747286
+},
+{
+"lastupdatedblock": 6747286
+},
+{
+"lastupdatedblock": 6747286
+},
+{
+"lastupdatedblock": 6747286
+},
+{
+"lastupdatedblock": 6747286
+},
+{
+"lastupdatedblock": 6747286
+},
+{
+"lastupdatedblock": 6747286
+}
+]
+}
+]
+},
 "[\"getnep11transfers\",[\"Ndr9zZP9R2bzHN62skQMEpQufLYuGXBucV\",1728864011536,1729555197173,1000,0]]": {
 "address": "Ndr9zZP9R2bzHN62skQMEpQufLYuGXBucV",
 "received": [
@@ -1634,6 +1953,50 @@
 "transferaddress": "NQZdQNG43M3cgyCJqsNTDEbnWxiZE3aH1i",
 "transfernotifyindex": 0,
 "txhash": "0x010aa8cc4989b328a0b8ac43e6dcb97cf3b8ec6fe9a25a8fc0f0fb8fcdbe8ed3"
+}
+]
+},
+"[\"getnep17balances\",[\"Ndr9zZP9R2bzHN62skQMEpQufLYuGXBucV\"]]": {
+"balance": [
+{
+"assethash": "0xf0151f528127558851b39c2cd8aa47da7418ab28",
+"lastupdatedblock": 12875113
+},
+{
+"assethash": "0x9770f4d78a19d1a6fa94b472bcedffcc06b56c49",
+"lastupdatedblock": 2877472
+},
+{
+"assethash": "0x9b049f1283515eef1d3f6ac610e1595ed25ca3e9",
+"lastupdatedblock": 7154880
+},
+{
+"assethash": "0xb249c1c038545a9e9d223f54accd85e457e4909e",
+"lastupdatedblock": 0
+},
+{
+"assethash": "0x340720c7107ef5721e44ed2ea8e314cce5c130fa",
+"lastupdatedblock": 4102685
+},
+{
+"assethash": "0x88da18a5bca86ec8206d9b4960a7d0c4355a432f",
+"lastupdatedblock": 849924
+},
+{
+"assethash": "0xd2a4cff31913016155e38e474a2c06d08be276cf",
+"lastupdatedblock": 8108582
+},
+{
+"assethash": "0x53186ae99546421509079d44a5383ed26e3bca44",
+"lastupdatedblock": 0
+},
+{
+"assethash": "0x42e6b0379e39a428362e08cf9d7e40903cdb0fe7",
+"lastupdatedblock": 6995876
+},
+{
+"assethash": "0x90591dbfddd3c5a8e8fd0b5c8eb4a904e13a4c32",
+"lastupdatedblock": 13840823
 }
 ]
 },
@@ -2028,12 +2391,62 @@
 ],
 "state": "HALT"
 },
+"[\"invokefunctionhistoric\",[6180744,\"0x42e6b0379e39a428362e08cf9d7e40903cdb0fe7\",\"balanceOf\",[{\"type\":\"Hash160\",\"value\":\"0xcc638d55d99fc81295daccbaf722b84f179fb9c4\"}]]]": {
+"exception": "at instruction 58 (SYSCALL): System.Contract.Call failed: called contract 42e6b0379e39a428362e08cf9d7e40903cdb0fe7 not found: key not found",
+"stack": [],
+"state": "FAULT"
+},
 "[\"invokefunctionhistoric\",[6180744,\"0x577a51f7d39162c9de1db12a6b319c848e4c54e5\",\"balanceOf\",[{\"type\":\"Hash160\",\"value\":\"0xcc638d55d99fc81295daccbaf722b84f179fb9c4\"}]]]": {
 "exception": null,
 "stack": [
 {
 "type": "Integer",
 "value": "1772"
+}
+],
+"state": "HALT"
+},
+"[\"invokefunctionhistoric\",[6180744,\"0x76bf3b30bf85ad21f8650cf54963b872072b8bc0\",\"balanceOf\",[{\"type\":\"Hash160\",\"value\":\"0xcc638d55d99fc81295daccbaf722b84f179fb9c4\"}]]]": {
+"exception": null,
+"stack": [
+{
+"type": "Integer",
+"value": "6"
+}
+],
+"state": "HALT"
+},
+"[\"invokefunctionhistoric\",[6180744,\"0x90591dbfddd3c5a8e8fd0b5c8eb4a904e13a4c32\",\"balanceOf\",[{\"type\":\"Hash160\",\"value\":\"0xcc638d55d99fc81295daccbaf722b84f179fb9c4\"}]]]": {
+"exception": "at instruction 58 (SYSCALL): System.Contract.Call failed: called contract 90591dbfddd3c5a8e8fd0b5c8eb4a904e13a4c32 not found: key not found",
+"stack": [],
+"state": "FAULT"
+},
+"[\"invokefunctionhistoric\",[6180744,\"0x9b049f1283515eef1d3f6ac610e1595ed25ca3e9\",\"balanceOf\",[{\"type\":\"Hash160\",\"value\":\"0xcc638d55d99fc81295daccbaf722b84f179fb9c4\"}]]]": {
+"exception": null,
+"stack": [
+{
+"type": "Integer",
+"value": "15010618500000"
+}
+],
+"state": "HALT"
+},
+"[\"invokefunctionhistoric\",[6180744,\"0x9e62a71bf7b46c81568ad252fdf00c14b70989c4\",\"balanceOf\",[{\"type\":\"Hash160\",\"value\":\"0xcc638d55d99fc81295daccbaf722b84f179fb9c4\"}]]]": {
+"exception": null,
+"stack": [
+{
+"type": "Integer",
+"value": "84"
+}
+],
+"state": "HALT"
+},
+"[\"invokefunctionhistoric\",[6180744,\"0x9f344fe24c963d70f5dcf0cfdeb536dc9c0acb3a\",\"balanceOf\",[{\"type\":\"Hash160\",\"value\":\"0xcc638d55d99fc81295daccbaf722b84f179fb9c4\"}]]]": {
+"exception": null,
+"stack": [
+{
+"type": "Integer",
+"value": "92"
 }
 ],
 "state": "HALT"
@@ -2067,6 +2480,21 @@
 }
 ],
 "state": "HALT"
+},
+"[\"invokefunctionhistoric\",[6180744,\"0xf0151f528127558851b39c2cd8aa47da7418ab28\",\"balanceOf\",[{\"type\":\"Hash160\",\"value\":\"0xcc638d55d99fc81295daccbaf722b84f179fb9c4\"}]]]": {
+"exception": null,
+"stack": [
+{
+"type": "Integer",
+"value": "6995718450"
+}
+],
+"state": "HALT"
+},
+"[\"invokefunctionhistoric\",[6223215,\"0x42e6b0379e39a428362e08cf9d7e40903cdb0fe7\",\"balanceOf\",[{\"type\":\"Hash160\",\"value\":\"0xcc638d55d99fc81295daccbaf722b84f179fb9c4\"}]]]": {
+"exception": "at instruction 58 (SYSCALL): System.Contract.Call failed: called contract 42e6b0379e39a428362e08cf9d7e40903cdb0fe7 not found: key not found",
+"stack": [],
+"state": "FAULT"
 },
 "[\"invokefunctionhistoric\",[6223215,\"0x577a51f7d39162c9de1db12a6b319c848e4c54e5\",\"balanceOf\",[{\"type\":\"Hash160\",\"value\":\"0xcc638d55d99fc81295daccbaf722b84f179fb9c4\"}]]]": {
 "exception": null,
@@ -2398,6 +2826,51 @@
 ],
 "state": "HALT"
 },
+"[\"invokefunctionhistoric\",[6223215,\"0x76bf3b30bf85ad21f8650cf54963b872072b8bc0\",\"balanceOf\",[{\"type\":\"Hash160\",\"value\":\"0xcc638d55d99fc81295daccbaf722b84f179fb9c4\"}]]]": {
+"exception": null,
+"stack": [
+{
+"type": "Integer",
+"value": "6"
+}
+],
+"state": "HALT"
+},
+"[\"invokefunctionhistoric\",[6223215,\"0x90591dbfddd3c5a8e8fd0b5c8eb4a904e13a4c32\",\"balanceOf\",[{\"type\":\"Hash160\",\"value\":\"0xcc638d55d99fc81295daccbaf722b84f179fb9c4\"}]]]": {
+"exception": "at instruction 58 (SYSCALL): System.Contract.Call failed: called contract 90591dbfddd3c5a8e8fd0b5c8eb4a904e13a4c32 not found: key not found",
+"stack": [],
+"state": "FAULT"
+},
+"[\"invokefunctionhistoric\",[6223215,\"0x9b049f1283515eef1d3f6ac610e1595ed25ca3e9\",\"balanceOf\",[{\"type\":\"Hash160\",\"value\":\"0xcc638d55d99fc81295daccbaf722b84f179fb9c4\"}]]]": {
+"exception": null,
+"stack": [
+{
+"type": "Integer",
+"value": "15010618500000"
+}
+],
+"state": "HALT"
+},
+"[\"invokefunctionhistoric\",[6223215,\"0x9e62a71bf7b46c81568ad252fdf00c14b70989c4\",\"balanceOf\",[{\"type\":\"Hash160\",\"value\":\"0xcc638d55d99fc81295daccbaf722b84f179fb9c4\"}]]]": {
+"exception": null,
+"stack": [
+{
+"type": "Integer",
+"value": "84"
+}
+],
+"state": "HALT"
+},
+"[\"invokefunctionhistoric\",[6223215,\"0x9f344fe24c963d70f5dcf0cfdeb536dc9c0acb3a\",\"balanceOf\",[{\"type\":\"Hash160\",\"value\":\"0xcc638d55d99fc81295daccbaf722b84f179fb9c4\"}]]]": {
+"exception": null,
+"stack": [
+{
+"type": "Integer",
+"value": "92"
+}
+],
+"state": "HALT"
+},
 "[\"invokefunctionhistoric\",[6223215,\"0xcd10d9f697230b04d9ebb8594a1ffe18fa95d9ad\",\"balanceOf\",[{\"type\":\"Hash160\",\"value\":\"0xcc638d55d99fc81295daccbaf722b84f179fb9c4\"}]]]": {
 "exception": null,
 "stack": [
@@ -2444,6 +2917,16 @@
 {
 "type": "Integer",
 "value": "0"
+}
+],
+"state": "HALT"
+},
+"[\"invokefunctionhistoric\",[6223215,\"0xf0151f528127558851b39c2cd8aa47da7418ab28\",\"balanceOf\",[{\"type\":\"Hash160\",\"value\":\"0xcc638d55d99fc81295daccbaf722b84f179fb9c4\"}]]]": {
+"exception": null,
+"stack": [
+{
+"type": "Integer",
+"value": "6995718450"
 }
 ],
 "state": "HALT"

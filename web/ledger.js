@@ -141,7 +141,7 @@ async function blockSpan(rpc, loMs, hiMs) {
   const first = before === null ? 0 : before[0] + 1;
   const last = await lastBlockAt(rpc, hiMs, tip);
   if (last === null || first > last[0]) return null;
-  return [first, (await times(rpc, [first])).get(first), last[0], last[1]];
+  return [first, (await times(rpc, [first])).get(first), last[0], last[1], last[0] === tip && last[1] < hiMs];
 }
 
 // -- JSON-RPC -------------------------------------------------------------------------------
@@ -244,7 +244,19 @@ async function assetInfo(rpc, hashes, nep11) {
     } catch { /* keep the short hash */ }
     out.set(h, { hash: h, symbol, decimals, nep11: nep11.has(h), fmt: (raw) => formatAmount(raw, decimals) });
   });
+  // Any contract may call itself "GAS": of tokens with the same symbol only the native one keeps it bare.
+  const bare = (a) => a.symbol.replace(/[^!-~]/g, "").toUpperCase(), all = [...out.values()], seen = new Map();
+  for (const a of all) seen.set(bare(a), (seen.get(bare(a)) || 0) + 1);
+  const twins = all.filter((a) => a.hash !== NEO && a.hash !== GAS && seen.get(bare(a)) > 1);
+  for (const a of twins) a.symbol = `${a.symbol} ${a.hash}`;
   return out;
+}
+
+function integer(item) { // a balance as the VM would read it: Integer, or up to 32 little-endian bytes; null if neither
+  const v = stackValue(item);
+  if (typeof v === "bigint") return v;
+  if (!(v instanceof Uint8Array) || v.length > 32) return null;
+  return v.length ? BigInt.asIntN(8 * v.length, BigInt("0x" + hex(Uint8Array.from(v).reverse()))) : 0n;
 }
 
 async function build(rpc, ref, start, end, progress = () => {}) {
@@ -252,7 +264,7 @@ async function build(rpc, ref, start, end, progress = () => {}) {
   const address = await hashToAddress(myHash);
   const [loMs, hiMs] = dayRange(start, end);
   const led = { address, loMs, hiMs, firstBlock: null, lastBlock: null, rows: [], assets: new Map(), opening: new Map(),
-                closing: new Map(), checks: [], entries: 0 };
+                closing: new Map(), checks: [], entries: 0, unfinished: false, lastTime: null };
   const check = (name, ok, detail) => led.checks.push({ name, ok, detail }); // ok null = could not be checked
   const meB64 = b64e(unhex(myHash.slice(2)).reverse());
 
@@ -260,7 +272,8 @@ async function build(rpc, ref, start, end, progress = () => {}) {
   const span = await blockSpan(rpc, loMs, hiMs);
   if (span === null) { check("range", null, "no blocks in this date range"); return led; }
   let firstTime, lastTime;
-  [led.firstBlock, firstTime, led.lastBlock, lastTime] = span;
+  [led.firstBlock, firstTime, led.lastBlock, lastTime, led.unfinished] = span; // unfinished: reaches past the newest block
+  led.lastTime = lastTime;
 
   const entries = await fetchTransfers(rpc, address, firstTime, lastTime, progress, "getnep17transfers");
   const nfts = await fetchTransfers(rpc, address, firstTime, lastTime, progress, "getnep11transfers");
@@ -373,6 +386,7 @@ async function build(rpc, ref, start, end, progress = () => {}) {
   const assets = [...new Set([NEO, GAS, ...entries.map((e) => e.assethash)])].sort((a, b) => rank(a) - rank(b) || cmp(a, b));
   led.assets = await assetInfo(rpc, assets, new Set(nfts.map((e) => e.assethash)));
   await reconcile(rpc, led, myHash, check, progress);
+  await checkOtherTokens(rpc, led, myHash, check, progress);
   await checkOwners(rpc, led, myHash, check, progress);
   return led;
 }
@@ -398,11 +412,11 @@ async function balances(rpc, height, myHash, assets, opening) { // BigInt, or a 
       ? "this node has no invokefunctionhistoric, which only NeoGo serves; use a NeoGo node such as the default"
       : `invokefunctionhistoric failed: ${r.message}`);
     else if (r.state !== "HALT" || !(r.stack || []).length) {
-      const why = String(r.exception);
+      const why = String(r.exception ?? "None");
       if (why.includes(`called contract ${a.slice(2)} not found`))
         out.set(a, opening ? 0n : `the token contract no longer exists at block ${thousands(height)}`);
       else out.set(a, `balanceOf faulted: ${why}`);
-    } else out.set(a, BigInt(stackValue(r.stack[0])));
+    } else out.set(a, integer(r.stack[0]) ?? `balanceOf gave ${r.stack[0].type}, not a number`);
   });
   return out;
 }
@@ -410,8 +424,9 @@ async function balances(rpc, height, myHash, assets, opening) { // BigInt, or a 
 async function reconcile(rpc, led, myHash, check, progress) { // opening + rows = closing, per asset
   const assets = [...led.assets.keys()];
   progress(`checking balances at blocks ${thousands(led.firstBlock - 1)} and ${thousands(led.lastBlock)}`);
-  const before = await balances(rpc, led.firstBlock - 1, myHash, assets, true);
-  const after = await balances(rpc, led.lastBlock, myHash, assets, false);
+  const [before, after] = await Promise.all([
+    balances(rpc, led.firstBlock - 1, myHash, assets, true),
+    balances(rpc, led.lastBlock, myHash, assets, false)]);
   for (const a of assets) {
     const { symbol, fmt } = led.assets.get(a), o = before.get(a), c = after.get(a), name = `balance ${symbol}`;
     led.opening.set(a, typeof o === "bigint" ? o : null);
@@ -425,6 +440,39 @@ async function reconcile(rpc, led, myHash, check, progress) { // opening + rows 
     else check(name, false, `opening ${fmt(o)} + rows ${fmt(moved)} = ${fmt(o + moved)}, but balanceOf after block ` +
       `${thousands(led.lastBlock)} is ${fmt(c)} (difference ${fmt(c - o - moved)}): rows are missing or wrong`);
   }
+}
+
+async function checkOtherTokens(rpc, led, myHash, check, progress) { // tokens held today that the transfer log never named
+  const name = "other tokens", moved = new Map(); // contract -> block of its last transfer for this account, 0 = never
+  try {
+    for (const m of ["getnep17balances", "getnep11balances"])
+      for (const b of (await rpc.call(m, [led.address])).balance || [])
+        moved.set(b.assethash.toLowerCase(), Math.max(...(b.tokens && b.tokens.length ? b.tokens : [b]).map((x) => Number(x.lastupdatedblock || 0))));
+  } catch (exc) {
+    if (!(exc instanceof RpcError)) throw exc;
+    check(name, null, `not verifiable on this node (${exc.message})`);
+    return;
+  }
+  const others = [...moved.keys()].filter((a) => !led.assets.has(a)).sort(cmp);
+  const lost = others.filter((a) => led.firstBlock <= moved.get(a) && moved.get(a) <= led.lastBlock)
+    .map((a) => `${a} last moved in block ${thousands(moved.get(a))}, inside these dates`);
+  const later = others.filter((a) => moved.get(a) > led.lastBlock), unknown = [];
+  if (later.length) { // moved since; what it held in the range is on chain
+    progress(`checking ${later.length} token(s) that moved after these dates`);
+    const [before, after] = await Promise.all([
+      balances(rpc, led.firstBlock - 1, myHash, later, true),
+      balances(rpc, led.lastBlock, myHash, later, true)]); // not deployed yet = held nothing
+    for (const a of later) {
+      const o = before.get(a), c = after.get(a);
+      if (typeof o === "string" || typeof c === "string") unknown.push(`${a}: ${typeof o === "string" ? o : c}`);
+      else if (o !== c) lost.push(`${a} went from ${o} to ${c} (smallest units)`);
+    }
+  }
+  const fake = others.filter((a) => !moved.get(a));
+  if (lost.length) check(name, false, "the transfer log has no entry for " + lost.join("; "));
+  else if (unknown.length) check(name, null, `not verifiable on this node (${unknown[0]})`);
+  else check(name, true, `${others.length - fake.length} more held today, none moved in these dates` + (fake.length
+    ? `; ignored ${fake.length} that report a balance but were never transferred to this account, as fake tokens do: ${fake.join(", ")}` : ""));
 }
 
 async function checkOwners(rpc, led, myHash, check, progress) { // each NFT id moved is where its last move says
