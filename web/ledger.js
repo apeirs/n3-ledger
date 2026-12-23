@@ -1,0 +1,554 @@
+/* n3-ledger in the browser: the same ledger as src/n3ledger/ledger.py, built from public Neo N3 JSON-RPC.
+ *
+ * No dependencies and no DOM access. tests/test_web.py runs this file on every recorded mainnet fixture and requires
+ * the CSV files and the checks to be identical to the Python tool's. Amounts are BigInt throughout.
+ */
+(function (root) {
+"use strict";
+
+const VERSION = "0.5.0";
+const NEO = "0xef4073a0f2b305a38ec4050e4d3d28bc40ea63f5";
+const GAS = "0xd2a4cff31913016155e38e474a2c06d08be276cf";
+const PAGE = 1000; // NeoGo's maximum page size for getnep17transfers / getnep11transfers
+const WINDOW_DAYS = 30;
+const FANOUT = 32;
+const DAY_MS = 86400000;
+const MAX_BATCH = 40;
+const NETWORKS = {
+  mainnet: [1, 2, 3, 4, 5].map((i) => `https://mainnet${i}.neo.coz.io:443`),
+  testnet: [1, 2].map((i) => `https://testnet${i}.neo.coz.io:443`),
+};
+
+class LedgerError extends Error {}
+class RpcError extends Error {
+  constructor(message, code) { super(message); this.code = code === undefined ? null : code; }
+}
+
+// -- codec ---------------------------------------------------------------------------------
+const B58 = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
+const hex = (b) => Array.from(b, (x) => x.toString(16).padStart(2, "0")).join("");
+const unhex = (s) => Uint8Array.from(s.match(/../g) || [], (x) => parseInt(x, 16));
+const b64e = (b) => btoa(String.fromCharCode(...b));
+const b64d = (s) => Uint8Array.from(atob(s || ""), (c) => c.charCodeAt(0));
+const cmp = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
+
+async function checksum(b) {
+  const once = await crypto.subtle.digest("SHA-256", b);
+  return new Uint8Array(await crypto.subtle.digest("SHA-256", once)).slice(0, 4);
+}
+
+async function hashToAddress(h) { // '0x…' (big-endian) -> N… address
+  const body = new Uint8Array(25);
+  body[0] = 0x35;
+  body.set(unhex(h.slice(2)).reverse(), 1);
+  body.set(await checksum(body.slice(0, 21)), 21);
+  let n = BigInt("0x" + hex(body)), out = "";
+  for (; n; n /= 58n) out = B58[Number(n % 58n)] + out;
+  return out; // the first byte is 0x35, so there are never leading zeros to pad
+}
+
+async function toHash(ref) { // N… address or 40 hex digits -> '0x…' (big-endian)
+  ref = ref.trim();
+  if (ref.startsWith("N") && ref.length === 34) {
+    let n = 0n;
+    for (const ch of ref) {
+      const i = B58.indexOf(ch);
+      if (i < 0) throw new LedgerError(`invalid base58 character '${ch}'`);
+      n = n * 58n + BigInt(i);
+    }
+    const raw = unhex(n.toString(16).padStart(50, "0"));
+    if (raw.length !== 25 || raw[0] !== 0x35 || hex(await checksum(raw.slice(0, 21))) !== hex(raw.slice(21)))
+      throw new LedgerError(`not a valid Neo N3 address: ${ref}`);
+    return "0x" + hex(raw.slice(1, 21).reverse());
+  }
+  const h = ref.replace(/^0x/i, "");
+  if (/^[0-9a-f]{40}$/i.test(h)) return "0x" + h.toLowerCase();
+  throw new LedgerError(`not a script hash or address: ${ref}`);
+}
+
+function stackValue(item) {
+  const { type: t, value: v } = item;
+  if (t === "Integer") return BigInt(v);
+  if (t === "ByteString" || t === "Buffer") return b64d(v);
+  return v;
+}
+
+function formatAmount(raw, decimals) { // exact: 123456789n, 8 -> '1.23456789'
+  const sign = raw < 0n ? "-" : "";
+  if (raw < 0n) raw = -raw;
+  if (decimals <= 0) return sign + raw;
+  const d = 10n ** BigInt(decimals);
+  const frac = (raw % d).toString().padStart(decimals, "0").replace(/0+$/, "");
+  return sign + raw / d + (frac ? "." + frac : "");
+}
+const gas = (raw) => formatAmount(raw, 8);
+const thousands = (n) => String(n).replace(/\B(?=(\d{3})+$)/g, ",");
+
+// -- dates and blocks -----------------------------------------------------------------------
+function parseDay(s) { // '2026-11-24' (or a full ISO time) -> unix milliseconds, UTC
+  s = s.trim();
+  let ms = NaN;
+  if (/^\d{4}-\d\d-\d\d$/.test(s)) {
+    ms = Date.parse(s + "T00:00:00Z");
+    if (!isNaN(ms) && new Date(ms).toISOString().slice(0, 10) !== s) ms = NaN; // 2026-02-30
+  } else if (/^\d{4}-\d\d-\d\d[T ]/.test(s)) ms = Date.parse(/(z|[+-]\d\d:\d\d)$/i.test(s) ? s : s + "Z");
+  if (isNaN(ms)) throw new LedgerError(`not a date: '${s}' (use YYYY-MM-DD)`);
+  return ms;
+}
+
+function dayRange(start, end) {
+  const lo = parseDay(start);
+  const hi = parseDay(end) + (end.trim().length === 10 ? DAY_MS - 1 : 0);
+  if (hi < lo) throw new LedgerError(`the last day ${end} is before the first day ${start}`);
+  return [lo, hi];
+}
+
+const when = (ms) => new Date(ms).toISOString().slice(0, 19).replace("T", " ") + "Z";
+
+async function times(rpc, heights) {
+  const res = await rpc.batch(heights.map((h) => ["getblockheader", [h, true]]));
+  const out = new Map();
+  heights.forEach((h, i) => {
+    if (res[i] instanceof RpcError) throw res[i];
+    out.set(h, Number(res[i].time));
+  });
+  return out;
+}
+
+async function lastBlockAt(rpc, target, tip) { // last block with time <= target; null before genesis
+  let lo = 0, hi = tip;
+  const t = await times(rpc, [lo, hi]);
+  if (target < t.get(lo)) return null;
+  if (target >= t.get(hi)) return [hi, t.get(hi)];
+  while (hi - lo > 1) {
+    const step = Math.max(1, Math.floor((hi - lo) / (FANOUT + 1)));
+    const probes = new Set();
+    for (let i = 1; i <= FANOUT; i++) probes.add(Math.min(hi - 1, lo + step * i));
+    probes.delete(lo);
+    const list = [...probes].sort((a, b) => a - b);
+    for (const [h, v] of await times(rpc, list)) t.set(h, v);
+    for (const h of list) {
+      if (t.get(h) <= target) lo = h;
+      else { hi = h; break; }
+    }
+  }
+  return [lo, t.get(lo)];
+}
+
+async function blockSpan(rpc, loMs, hiMs) {
+  const tip = Number(await rpc.call("getblockcount", [])) - 1;
+  const before = await lastBlockAt(rpc, loMs - 1, tip);
+  const first = before === null ? 0 : before[0] + 1;
+  const last = await lastBlockAt(rpc, hiMs, tip);
+  if (last === null || first > last[0]) return null;
+  return [first, (await times(rpc, [first])).get(first), last[0], last[1]];
+}
+
+// -- JSON-RPC -------------------------------------------------------------------------------
+class Rpc {
+  constructor(urls, { timeout = 30000, retries = 3 } = {}) {
+    Object.assign(this, { urls, timeout, retries, preferred: 0 });
+  }
+
+  async post(body) {
+    let last;
+    for (let attempt = 0; attempt < this.retries; attempt++) {
+      let serverErrors = 0;
+      for (let i = 0; i < this.urls.length; i++) {
+        const at = (this.preferred + i) % this.urls.length;
+        try {
+          const r = await fetch(this.urls[at], {
+            method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body),
+            signal: AbortSignal.timeout(this.timeout), credentials: "omit", referrerPolicy: "no-referrer",
+          });
+          if (!r.ok) {
+            if (r.status >= 500) serverErrors++;
+            throw new Error(`HTTP ${r.status}`);
+          }
+          const out = await r.json();
+          this.preferred = at;
+          return out;
+        } catch (exc) { last = exc; }
+      }
+      if (serverErrors === this.urls.length) break; // every node failed on this exact request
+      if (attempt + 1 < this.retries) await new Promise((ok) => setTimeout(ok, Math.min(2 ** attempt, 8) * 1000));
+    }
+    throw new RpcError(`no RPC endpoint answered (${this.urls.join(", ")}): ${last && last.message}`);
+  }
+
+  async call(method, params) {
+    const out = await this.post({ jsonrpc: "2.0", id: 1, method, params });
+    if (out.error) throw new RpcError(`${method}: ${out.error.message} ${out.error.data || ""}`.trim(), out.error.code);
+    return out.result;
+  }
+
+  async batch(requests) { // errors become RpcError objects in the list
+    const results = [];
+    for (let s = 0; s < requests.length; s += MAX_BATCH) {
+      const chunk = requests.slice(s, s + MAX_BATCH);
+      const out = await this.post(chunk.map(([method, params], id) => ({ jsonrpc: "2.0", id, method, params })));
+      if (!Array.isArray(out)) throw new RpcError(`batch refused: ${JSON.stringify(out.error)}`);
+      const byId = new Map(out.map((r) => [r.id, r]));
+      chunk.forEach(([method], id) => {
+        const r = byId.get(id);
+        if (!r) results.push(new RpcError(`${method}: missing from batch response`));
+        else if (r.error) results.push(new RpcError(`${method}: ${r.error.message}`, r.error.code));
+        else results.push(r.result);
+      });
+    }
+    return results;
+  }
+}
+
+async function strictBatch(rpc, method, params) {
+  const res = params.length ? await rpc.batch(params.map((p) => [method, p])) : [];
+  res.forEach((r, i) => { if (r instanceof RpcError) throw new LedgerError(`${method} ${params[i][0]}: ${r.message}`); });
+  return res;
+}
+
+// -- building -------------------------------------------------------------------------------
+async function fetchTransfers(rpc, address, loMs, hiMs, progress, method) {
+  const std = method === "getnep11transfers" ? "NEP-11" : "NEP-17";
+  const out = [];
+  for (let ws = loMs; ws <= hiMs; ws += WINDOW_DAYS * DAY_MS) {
+    const we = Math.min(ws + WINDOW_DAYS * DAY_MS - 1, hiMs);
+    let prev = null;
+    for (let page = 0; ; page++) {
+      const res = await rpc.call(method, [address, ws, we, PAGE, page]);
+      const sent = res.sent || [], recv = res.received || [];
+      const seen = JSON.stringify([sent, recv]);
+      if (page && seen === prev) throw new LedgerError(`the node ignores the page parameter of ${method}; use a NeoGo node`);
+      prev = seen;
+      for (const e of sent) out.push({ ...e, dir: "sent" });
+      for (const e of recv) out.push({ ...e, dir: "received" });
+      const n = sent.length + recv.length;
+      progress(`${std} transfers ${when(ws).slice(0, 10)} to ${when(we).slice(0, 10)}, page ${page + 1}: ${n} entries`);
+      if (n < PAGE) break;
+    }
+  }
+  return out;
+}
+
+async function assetInfo(rpc, hashes, nep11) {
+  const reqs = hashes.flatMap((h) => [["invokefunction", [h, "symbol", []]], ["invokefunction", [h, "decimals", []]]]);
+  const res = reqs.length ? await rpc.batch(reqs) : [];
+  const out = new Map();
+  hashes.forEach((h, i) => {
+    let symbol = h.slice(0, 10), decimals = 0;
+    try {
+      const s = stackValue(res[2 * i].stack[0]), d = stackValue(res[2 * i + 1].stack[0]);
+      if (s instanceof Uint8Array && typeof d === "bigint") {
+        symbol = new TextDecoder("utf-8", { ignoreBOM: true }).decode(s);
+        decimals = Number(d);
+      }
+    } catch { /* keep the short hash */ }
+    out.set(h, { hash: h, symbol, decimals, nep11: nep11.has(h), fmt: (raw) => formatAmount(raw, decimals) });
+  });
+  return out;
+}
+
+async function build(rpc, ref, start, end, progress = () => {}) {
+  const myHash = await toHash(ref);
+  const address = await hashToAddress(myHash);
+  const [loMs, hiMs] = dayRange(start, end);
+  const led = { address, loMs, hiMs, firstBlock: null, lastBlock: null, rows: [], assets: new Map(), opening: new Map(),
+                closing: new Map(), checks: [], entries: 0 };
+  const check = (name, ok, detail) => led.checks.push({ name, ok, detail }); // ok null = could not be checked
+  const meB64 = b64e(unhex(myHash.slice(2)).reverse());
+
+  progress("finding the first and last block of these dates");
+  const span = await blockSpan(rpc, loMs, hiMs);
+  if (span === null) { check("range", null, "no blocks in this date range"); return led; }
+  let firstTime, lastTime;
+  [led.firstBlock, firstTime, led.lastBlock, lastTime] = span;
+
+  const entries = await fetchTransfers(rpc, address, firstTime, lastTime, progress, "getnep17transfers");
+  const nfts = await fetchTransfers(rpc, address, firstTime, lastTime, progress, "getnep11transfers");
+  for (const e of nfts) e.tokenid = (e.tokenid || "").toLowerCase();
+  entries.push(...nfts);
+  led.entries = entries.length;
+  for (const e of entries) { e.amt = BigInt(e.amount); e.assethash = e.assethash.toLowerCase(); }
+
+  // Which entries without a counterparty are block-level (their txhash is the block hash)?
+  const nullBlocks = [...new Set(entries.filter((e) => !e.transferaddress).map((e) => e.blockindex))].sort((a, b) => a - b);
+  const hashes = await strictBatch(rpc, "getblockhash", nullBlocks.map((b) => [b]));
+  const bhash = new Map(nullBlocks.map((b, i) => [b, hashes[i]]));
+
+  const rows = new Map(), burns = new Map(), blockRows = new Map();
+  const newRow = (block, time, txid) => ({ block, time, txid, kind: "other", feePayer: null, fee: 0n, claimed: 0n,
+                                           deltas: new Map(), counterparties: [], legs: [], notes: [], vmstate: null });
+  const row = (txid, block, time) => {
+    if (!rows.has(txid)) rows.set(txid, newRow(block, time, txid));
+    return rows.get(txid);
+  };
+  const add = (m, k, v) => m.set(k, (m.get(k) || 0n) + v);
+  const note = (r, s) => { if (!r.notes.includes(s)) r.notes.push(s); };
+
+  for (const e of entries) {
+    const blk = e.blockindex, other = e.transferaddress, asset = e.assethash;
+    const signed = e.dir === "sent" ? -e.amt : e.amt, incoming = e.dir !== "sent";
+    if (!other && e.txhash === bhash.get(blk)) {
+      if (!incoming && asset === GAS) add(burns, blk, e.amt); // fees of this account's transactions in the block
+      else {
+        if (!blockRows.has(blk)) blockRows.set(blk, newRow(blk, e.timestamp, e.txhash));
+        const r = blockRows.get(blk);
+        add(r.deltas, asset, signed);
+        note(r, (incoming && asset === GAS ? "block reward" : "block-level mint/burn") + " (txid is the block hash)");
+      }
+      continue;
+    }
+    const r = row(e.txhash, blk, e.timestamp);
+    if (other === address) { note(r, "self-transfer"); continue; } // moves nothing; logged as two "sent" entries
+    if (!other && asset === GAS && incoming) { r.claimed += e.amt; continue; } // NEO's GAS distribution
+    const party = other || (incoming ? "(mint)" : "(burn)");
+    add(r.deltas, asset, signed);
+    r.legs.push([asset, signed, party, e.tokenid || ""]);
+    if (!r.counterparties.includes(party)) r.counterparties.push(party);
+  }
+
+  // Fee burns -> this account's own transactions in that block.
+  progress(`matching fees in ${burns.size} block(s)`);
+  let feeOk = true;
+  const feeDetail = [], own = [];
+  const burnBlocks = [...burns.keys()].sort((a, b) => a - b);
+  (await strictBatch(rpc, "getblock", burnBlocks.map((b) => [b, true]))).forEach((b, i) => {
+    const blk = burnBlocks[i];
+    const mine = (b.tx || []).filter((t) => t.sender === address);
+    const feeOf = (t) => BigInt(t.sysfee) + BigInt(t.netfee);
+    const fees = mine.reduce((s, t) => s + feeOf(t), 0n);
+    if (fees !== burns.get(blk)) {
+      feeOk = false;
+      feeDetail.push(`block ${thousands(blk)}: burnt ${burns.get(blk)} but own transactions' fees add up to ${fees}`);
+    }
+    for (const t of mine) {
+      const r = row(t.hash, blk, Number(b.time));
+      r.feePayer = address;
+      r.fee = feeOf(t);
+      own.push(t.hash);
+    }
+  });
+
+  // Sender (fee payer) of every other transaction.
+  const others = [...rows.keys()].filter((t) => rows.get(t).feePayer === null);
+  (await strictBatch(rpc, "getrawtransaction", others.map((t) => [t, true]))).forEach((tx, i) => {
+    const r = rows.get(others[i]);
+    r.feePayer = tx.sender || null;
+    r.vmstate = tx.vmstate || null;
+    if (r.feePayer === address) { // the account sent it, so its fee burn must be in the log
+      feeOk = false;
+      feeDetail.push(`${others[i]}: sent by this account but no fee burn found in block ${thousands(r.block)}`);
+    }
+  });
+  if (!burns.size && !feeOk) feeDetail.push("this node's transfer log has no fee burns at all (the C# TokensTracker plugin " +
+    "does not record them), so fees and fee-only transactions cannot be found; use a NeoGo node such as the default");
+
+  // Votes and faults of the account's own transactions.
+  own.sort(cmp);
+  (await strictBatch(rpc, "getapplicationlog", own.map((t) => [t]))).forEach((log, i) => {
+    const r = rows.get(own[i]);
+    const ex = (log.executions || []).filter((x) => x.trigger === "Application");
+    r.vmstate = ex.length ? ex[0].vmstate : null;
+    for (const x of ex) for (const n of x.notifications || []) {
+      const st = (n.state && n.state.value) || [];
+      if (n.contract !== NEO || n.eventname !== "Vote" || !st.length || st[0].value !== meB64) continue;
+      r.kind = "vote";
+      const to = st.length > 2 ? st[2].value : null;
+      r.notes.push(to ? `vote for ${hex(b64d(to))}` : "vote cleared");
+    }
+  });
+
+  for (const r of rows.values()) {
+    if (r.kind !== "vote") {
+      if ([...r.deltas.values()].some((v) => v) && r.counterparties.some((p) => p !== "(mint)" && p !== "(burn)")) r.kind = "transfer";
+      else if (r.claimed || r.notes.includes("self-transfer")) r.kind = "claim";
+      else if (r.feePayer === address && !r.deltas.size) r.kind = "fee-only";
+    }
+    if (r.vmstate && r.vmstate !== "HALT") r.notes.push(`${r.vmstate}: only the fee was charged`);
+  }
+  led.rows = [...rows.values(), ...blockRows.values()].sort((a, b) => a.block - b.block || cmp(a.txid, b.txid));
+  check("fees", feeOk, feeOk ? `${burns.size} fee burn(s) matched to ${own.length} own transaction(s), sysfee + netfee exact`
+                             : feeDetail.join("; "));
+
+  const rank = (a) => (a === NEO ? 0 : a === GAS ? 1 : 2);
+  const assets = [...new Set([NEO, GAS, ...entries.map((e) => e.assethash)])].sort((a, b) => rank(a) - rank(b) || cmp(a, b));
+  led.assets = await assetInfo(rpc, assets, new Set(nfts.map((e) => e.assethash)));
+  await reconcile(rpc, led, myHash, check, progress);
+  await checkOwners(rpc, led, myHash, check, progress);
+  return led;
+}
+
+function net(r, asset) { // change of the account's balance of `asset` caused by this row
+  return (r.deltas.get(asset) || 0n) + (asset === GAS ? r.claimed - r.fee : 0n);
+}
+
+async function balances(rpc, height, myHash, assets, opening) { // BigInt, or a string saying why not
+  const out = new Map();
+  if (height < 0) { for (const a of assets) out.set(a, 0n); return out; }
+  const acct = { type: "Hash160", value: myHash };
+  let res;
+  try {
+    res = await rpc.batch(assets.map((a) => ["invokefunctionhistoric", [height, a, "balanceOf", [acct]]]));
+  } catch (exc) {
+    if (!(exc instanceof RpcError)) throw exc;
+    res = assets.map(() => exc); // the whole batch was refused
+  }
+  assets.forEach((a, i) => {
+    const r = res[i];
+    if (r instanceof RpcError) out.set(a, r.code === -32601
+      ? "this node has no invokefunctionhistoric, which only NeoGo serves; use a NeoGo node such as the default"
+      : `invokefunctionhistoric failed: ${r.message}`);
+    else if (r.state !== "HALT" || !(r.stack || []).length) {
+      const why = String(r.exception);
+      if (why.includes(`called contract ${a.slice(2)} not found`))
+        out.set(a, opening ? 0n : `the token contract no longer exists at block ${thousands(height)}`);
+      else out.set(a, `balanceOf faulted: ${why}`);
+    } else out.set(a, BigInt(stackValue(r.stack[0])));
+  });
+  return out;
+}
+
+async function reconcile(rpc, led, myHash, check, progress) { // opening + rows = closing, per asset
+  const assets = [...led.assets.keys()];
+  progress(`checking balances at blocks ${thousands(led.firstBlock - 1)} and ${thousands(led.lastBlock)}`);
+  const before = await balances(rpc, led.firstBlock - 1, myHash, assets, true);
+  const after = await balances(rpc, led.lastBlock, myHash, assets, false);
+  for (const a of assets) {
+    const { symbol, fmt } = led.assets.get(a), o = before.get(a), c = after.get(a), name = `balance ${symbol}`;
+    led.opening.set(a, typeof o === "bigint" ? o : null);
+    led.closing.set(a, typeof c === "bigint" ? c : null);
+    if (typeof o !== "bigint" || typeof c !== "bigint") {
+      check(name, null, `not verifiable on this node (${typeof o !== "bigint" ? o : c})`);
+      continue;
+    }
+    const moved = led.rows.reduce((s, r) => s + net(r, a), 0n);
+    if (o + moved === c) check(name, true, `opening ${fmt(o)} ${moved >= 0n ? "+" : "-"} ${fmt(moved < 0n ? -moved : moved)} = closing ${fmt(c)}`);
+    else check(name, false, `opening ${fmt(o)} + rows ${fmt(moved)} = ${fmt(o + moved)}, but balanceOf after block ` +
+      `${thousands(led.lastBlock)} is ${fmt(c)} (difference ${fmt(c - o - moved)}): rows are missing or wrong`);
+  }
+}
+
+async function checkOwners(rpc, led, myHash, check, progress) { // each NFT id moved is where its last move says
+  const legs = [];
+  for (const r of led.rows) for (const [a, v, , t] of r.legs) {
+    const asset = led.assets.get(a);
+    if (t && asset.nep11 && asset.decimals === 0) legs.push([r.block, v < 0n ? 1 : 0, a, t]);
+  }
+  legs.sort((x, y) => x[0] - y[0] || x[1] - y[1]); // within one block, an id in and out: in first
+  const moves = new Map();
+  for (const [, out, a, t] of legs) {
+    const k = a + " " + t;
+    if (!moves.has(k)) moves.set(k, []);
+    moves.get(k).push(out ? -1 : 1);
+  }
+  const ids = [...moves.keys()].sort(cmp).map((k) => [...k.split(" "), moves.get(k)]);
+  if (!ids.length) return;
+  progress(`checking the owner of ${ids.length} NFT token id(s)`);
+  let res;
+  try {
+    res = await rpc.batch(ids.map(([a, t]) => ["invokefunctionhistoric", [led.lastBlock, a, "ownerOf",
+      [{ type: "ByteArray", value: b64e(unhex(t)) }]]]));
+  } catch (exc) {
+    if (!(exc instanceof RpcError)) throw exc;
+    res = ids.map(() => exc);
+  }
+  const bad = [], skipped = [], trips = [], at = thousands(led.lastBlock);
+  for (let i = 0; i < ids.length; i++) {
+    const [a, t, m] = ids[i], r = res[i], label = `${led.assets.get(a).symbol} #${t}`;
+    if (r instanceof RpcError) { skipped.push(`${label}: ${r.message}`); continue; }
+    let owner = null;
+    if (r.state === "HALT" && (r.stack || []).length) {
+      const v = stackValue(r.stack[0]);
+      if (v instanceof Uint8Array && v.length === 20) owner = "0x" + hex(v.reverse());
+    }
+    const held = owner === myHash, want = m[m.length - 1] > 0; // a burnt token (ownerOf faults) is not held
+    const path = m.map((d) => (d > 0 ? "in" : "out")).join(", ");
+    if (held !== want) bad.push(`${label} (${path}) should be ${want ? "held" : "gone"}, ownerOf after block ${at} is ` +
+      (owner ? await hashToAddress(owner) : "none"));
+    else if (m.length > 1) trips.push(`${label} (${path}) ${held ? "held" : "not held"}`);
+  }
+  const once = (d) => ids.filter(([, , m]) => m.length === 1 && m[0] === d).length;
+  if (bad.length) check("nft owners", false, bad.join("; "));
+  else if (skipped.length) check("nft owners", null, `not verifiable on this node (${skipped[0]})`);
+  else check("nft owners", true, `ownerOf after block ${at} for all ${ids.length} token id(s) moved: ${once(1)} received are ` +
+    `held, ${once(-1)} sent are not` + (trips.length ? `, ${trips.length} moved more than once: ${trips.join("; ")}` : ""));
+}
+
+// -- output ---------------------------------------------------------------------------------
+function events(led) { // one line per event; the fee once per transaction and only when this account paid it
+  const me = led.address, out = [];
+  for (const r of led.rows) {
+    const ev = [];
+    const add = (event, from, to, amount, asset, tokenId = "") => ev.push({ block: r.block, time: r.time, txid: r.txid,
+      event, from, to, amount, asset, fee: 0n, feePaidBy: r.feePayer || "", notes: "", tokenId });
+    if (r.feePayer === null) {
+      for (const [a, v] of r.deltas) if (v) {
+        const name = a === GAS && v > 0n ? "BLOCK REWARD" : v > 0n ? "RECEIVED" : "SENT";
+        add(name, v > 0n ? "(block)" : me, v > 0n ? me : "(block)", v, a);
+      }
+    } else {
+      const own = r.feePayer === me;
+      let claim = r.claimed;
+      if (r.kind === "vote") add("VOTE", me, me, 0n, null);
+      else if (r.kind === "claim" && own) { add("GAS CLAIMED", me, me, claim, GAS); claim = 0n; }
+      for (const [a, v, c, t] of [...r.legs].sort((x, y) => (x[1] > 0n) - (y[1] > 0n))) // sent before received
+        add(v < 0n ? "SENT" : "RECEIVED", v < 0n ? me : c, v < 0n ? c : me, v, a, t);
+      if (claim) add("GAS CREDITED", me, me, claim, GAS);
+      if (own && !ev.length) add("FEE", me, "", 0n, null);
+    }
+    if (ev.length) {
+      ev[0].fee = r.fee;
+      ev[0].notes = r.notes.filter((n) => n !== "self-transfer").join("; ");
+    }
+    out.push(...ev);
+  }
+  return out;
+}
+
+const csvLine = (cells) => cells.map((x) => {
+  const s = String(x);
+  return /[",\r\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
+}).join(",") + "\r\n";
+// A token chooses its own symbol: one that starts like a spreadsheet formula gets a leading apostrophe.
+const cellText = (s) => (/^[=+\-@\t\r\n]/.test(s) ? "'" + s : s);
+const signed = (s) => (s.startsWith("-") || s === "0" ? s : "+" + s);
+
+function eventsCsv(led) {
+  let out = csvLine(["block", "time_utc", "txid", "event", "from", "to", "amount", "asset", "fee_gas", "fee_paid_by", "notes", "token_id"]);
+  for (const e of events(led)) {
+    const a = e.asset ? led.assets.get(e.asset) : null;
+    out += csvLine([e.block, when(e.time), e.txid, e.event, e.from, e.to, a ? a.fmt(e.amount) : "0", a ? cellText(a.symbol) : "",
+                    gas(e.fee), e.feePaidBy, e.notes, e.tokenId]);
+  }
+  return out;
+}
+
+function rowsCsv(led) {
+  const assets = [...led.assets.entries()];
+  let out = csvLine(["block", "time_utc", "txid", "kind", ...assets.map(([, a]) => cellText(a.symbol)), "gas_claimed", "fee_paid_gas",
+                     "fee_payer", "fee_paid_by_this_account", "transfers", "notes"]);
+  for (const r of led.rows) out += csvLine([r.block, when(r.time), r.txid, r.kind,
+    ...assets.map(([h, a]) => a.fmt(r.deltas.get(h) || 0n)), gas(r.claimed), gas(r.fee), r.feePayer || "",
+    r.feePayer === led.address ? "yes" : "no",
+    r.legs.map(([a, v, c, t]) => `${c} ${signed(led.assets.get(a).fmt(v))} ${led.assets.get(a).symbol}${t ? " #" + t : ""}`).join("; "),
+    r.notes.join("; ")]);
+  return out;
+}
+
+function totals(led) { // per asset: opening + received - sent + claimed - fees = closing
+  return [...led.assets.values()].map((a) => {
+    const t = { asset: a, opening: led.opening.get(a.hash), received: 0n, sent: 0n, claimed: 0n, fees: 0n, closing: led.closing.get(a.hash) };
+    for (const r of led.rows) {
+      const moves = r.legs.length ? r.legs.filter((l) => l[0] === a.hash).map((l) => l[1]) : [r.deltas.get(a.hash) || 0n];
+      for (const v of moves) if (v > 0n) t.received += v; else t.sent -= v;
+      if (a.hash === GAS) { t.claimed += r.claimed; t.fees += r.fee; }
+    }
+    return t;
+  });
+}
+
+const failed = (led) => led.checks.some((c) => c.ok === false);
+const verified = (led) => led.checks.every((c) => c.ok === true);
+
+root.N3Ledger = { VERSION, NETWORKS, NEO, GAS, Rpc, RpcError, LedgerError, build, events, totals, eventsCsv, rowsCsv, failed, verified,
+                  when, gas, signed, thousands, toHash, hashToAddress, dayRange, formatAmount };
+})(typeof globalThis !== "undefined" ? globalThis : this);

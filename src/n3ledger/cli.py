@@ -104,11 +104,16 @@ def ledger_dict(led: Ledger, cmp: Comparison | None = None) -> dict[str, Any]:
     }
 
 
+def _cell(symbol: str) -> str:
+    """A token chooses its own symbol: one that starts like a spreadsheet formula gets a leading apostrophe."""
+    return "'" + symbol if symbol[:1] in tuple("=+-@\t\r\n") else symbol
+
+
 def write_csv(led: Ledger, path: str) -> None:
     syms = [a.symbol for a in led.assets.values()]
     with open(path, "w", newline="", encoding="utf-8") as fh:
         w = csv.writer(fh)
-        w.writerow(["block", "time_utc", "txid", "kind", *syms, "gas_claimed", "fee_paid_gas", "fee_payer",
+        w.writerow(["block", "time_utc", "txid", "kind", *map(_cell, syms), "gas_claimed", "fee_paid_gas", "fee_payer",
                     "fee_paid_by_this_account", "transfers", "notes"])
         for r in led.rows:
             w.writerow([
@@ -134,7 +139,7 @@ def write_events_csv(led: Ledger, path: str) -> None:
         for e in events(led):
             a = led.assets.get(e.asset) if e.asset else None
             w.writerow([e.block, when(e.time), e.txid, e.event, e.sender, e.receiver,
-                        a.fmt(e.amount) if a else "0", a.symbol if a else "", _gas(e.fee), e.fee_paid_by, e.notes,
+                        a.fmt(e.amount) if a else "0", _cell(a.symbol) if a else "", _gas(e.fee), e.fee_paid_by, e.notes,
                         e.token_id])
 
 

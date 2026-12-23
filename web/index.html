@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src https://mainnet1.neo.coz.io:443 https://mainnet2.neo.coz.io:443 https://mainnet3.neo.coz.io:443 https://mainnet4.neo.coz.io:443 https://mainnet5.neo.coz.io:443 https://testnet1.neo.coz.io:443 https://testnet2.neo.coz.io:443; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="description" content="Export a Neo N3 account's history as CSV, with real fees, claimed GAS and a balance check.">
+<title>n3-ledger: Neo N3 account history as CSV</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="style.css">
+<script src="ledger.js" defer></script>
+<script src="app.js" defer></script>
+</head>
+<body>
+<main>
+<h1>Neo N3 account history</h1>
+<p>Enter an address and dates. You get one line per event (sent, received, GAS claimed, vote), the fee only where this
+account paid it, and a check that the lines add up to the balance on chain.</p>
+
+<form id="form">
+  <label class="wide">Address
+    <input id="address" required autocomplete="off" spellcheck="false" placeholder="N…"></label>
+  <label>First day (UTC) <input id="from" type="date" required></label>
+  <label>Last day (UTC) <input id="to" type="date" required></label>
+  <label>Network
+    <select id="network"><option value="mainnet">MainNet</option><option value="testnet">TestNet</option></select></label>
+  <button id="run">Get history</button>
+</form>
+
+<p id="status" role="status" aria-live="polite"></p>
+
+<section id="result" hidden>
+  <p id="verdict"></p>
+  <p class="actions">
+    <button id="save-events" type="button">Download events (CSV)</button>
+    <button id="save-rows" type="button">Download one line per transaction (CSV)</button>
+  </p>
+  <h2>Totals</h2>
+  <div class="scroll"><table id="totals"></table></div>
+  <h2>Events</h2>
+  <p id="shown"></p>
+  <div class="scroll"><table id="events"></table></div>
+  <h2>Checks</h2>
+  <ul id="checks"></ul>
+</section>
+
+<footer>
+<p>Your browser asks COZ's public Neo nodes directly. There is no other server, no wallet connection and no tracking.
+No prices and no tax advice.</p>
+<p><a href="https://github.com/apeirs/n3-ledger">Source and command-line version</a> (Apache-2.0)</p>
+</footer>
+</main>
+</body>
+</html>

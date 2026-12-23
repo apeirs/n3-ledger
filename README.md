@@ -13,10 +13,31 @@ pip install git+https://github.com/apeirs/n3-ledger
 n3-ledger export NiD9ny9tc3e7BQMtbwexKbGK7caxMQ7v3p --from 2025-01-01 --to 2025-12-31 --csv 2025.csv
 ```
 
+No Python? The [browser version](#in-the-browser) writes the same two CSV files.
+
 Public RPC only. No keys, no indexer, no dependencies beyond the Python standard library (3.10+).
 
 It is meant as an independent cross-check for a wallet or explorer export (for example before you file taxes),
 not as a replacement for Neon Wallet or an explorer.
+
+## In the browser
+
+`web/` is the same ledger as a static page: enter an address and dates, read the totals and events, download the CSV.
+The browser asks COZ's public nodes directly. There is no server in between, no wallet connection and no third-party
+code, and the page's content security policy lets it connect to those nodes only.
+
+```
+python3 -m http.server --directory web 8000    # then open http://localhost:8000
+```
+
+- `web/ledger.js` is a port of `ledger.py`. `tests/test_web.py` runs it on every recorded mainnet fixture, clean and
+  tampered with, and requires both CSV files and every check to be byte for byte what the Python tool gives.
+- When the lines do not add up to the balance on chain, the page says not to use the files, and their names end in
+  `-DOES-NOT-RECONCILE`.
+- A token chooses its own symbol, so symbols are shown as plain text, and one that starts like a spreadsheet formula
+  gets a leading apostrophe in the CSV (also in the Python tool).
+- Not in the page: `--json` and `--compare`. A year of a normal account takes about 10 seconds; for accounts with
+  thousands of transactions use the command line.
 
 ## Why
 

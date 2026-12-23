@@ -24,6 +24,9 @@ jobs:
         with:
           python-version: ${{ matrix.python }}
           allow-prereleases: true
+      - uses: actions/setup-node@v4  # test_web.py runs web/ledger.js
+        with:
+          node-version: 22
       - name: unit tests (recorded mainnet fixtures, no network)
         run: PYTHONPATH=src:tests python -m unittest discover -s tests -t . -v
       - name: install and smoke test the CLI
