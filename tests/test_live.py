@@ -70,7 +70,7 @@ class LiveTests(unittest.TestCase):
 
     def test_nft_transfers_and_owners(self):
         led = build(self.rpc, "Ndr9zZP9R2bzHN62skQMEpQufLYuGXBucV", "2024-10-14", "2024-10-21")  # GhostMarket
-        self.assertTrue(self.verified(led), led.checks)
+        self.assertEqual({c.name for c in led.checks if c.ok is not True}, {"other tokens"})  # over 100 NFTs held
         ghost = "0x577a51f7d39162c9de1db12a6b319c848e4c54e5"
         self.assertEqual((led.opening[ghost], led.closing[ghost], len(led.rows)), (1772, 1781, 34))
         self.assertIn("for all 34 token id(s) moved: 19 received are held, 11 sent are not, 4 moved more than once",

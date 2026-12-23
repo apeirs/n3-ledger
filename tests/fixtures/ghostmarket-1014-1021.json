@@ -2396,6 +2396,11 @@
 "stack": [],
 "state": "FAULT"
 },
+"[\"invokefunctionhistoric\",[6180744,\"0x53186ae99546421509079d44a5383ed26e3bca44\",\"balanceOf\",[{\"type\":\"Hash160\",\"value\":\"0xcc638d55d99fc81295daccbaf722b84f179fb9c4\"}]]]": {
+"exception": "at instruction 58 (SYSCALL): System.Contract.Call failed: called contract 53186ae99546421509079d44a5383ed26e3bca44 not found: key not found",
+"stack": [],
+"state": "FAULT"
+},
 "[\"invokefunctionhistoric\",[6180744,\"0x577a51f7d39162c9de1db12a6b319c848e4c54e5\",\"balanceOf\",[{\"type\":\"Hash160\",\"value\":\"0xcc638d55d99fc81295daccbaf722b84f179fb9c4\"}]]]": {
 "exception": null,
 "stack": [
@@ -2451,6 +2456,11 @@
 ],
 "state": "HALT"
 },
+"[\"invokefunctionhistoric\",[6180744,\"0xb249c1c038545a9e9d223f54accd85e457e4909e\",\"balanceOf\",[{\"type\":\"Hash160\",\"value\":\"0xcc638d55d99fc81295daccbaf722b84f179fb9c4\"}]]]": {
+"exception": "at instruction 58 (SYSCALL): System.Contract.Call failed: called contract b249c1c038545a9e9d223f54accd85e457e4909e not found: key not found",
+"stack": [],
+"state": "FAULT"
+},
 "[\"invokefunctionhistoric\",[6180744,\"0xcd10d9f697230b04d9ebb8594a1ffe18fa95d9ad\",\"balanceOf\",[{\"type\":\"Hash160\",\"value\":\"0xcc638d55d99fc81295daccbaf722b84f179fb9c4\"}]]]": {
 "exception": null,
 "stack": [
@@ -2493,6 +2503,16 @@
 },
 "[\"invokefunctionhistoric\",[6223215,\"0x42e6b0379e39a428362e08cf9d7e40903cdb0fe7\",\"balanceOf\",[{\"type\":\"Hash160\",\"value\":\"0xcc638d55d99fc81295daccbaf722b84f179fb9c4\"}]]]": {
 "exception": "at instruction 58 (SYSCALL): System.Contract.Call failed: called contract 42e6b0379e39a428362e08cf9d7e40903cdb0fe7 not found: key not found",
+"stack": [],
+"state": "FAULT"
+},
+"[\"invokefunctionhistoric\",[6223215,\"0x53186ae99546421509079d44a5383ed26e3bca44\",\"balanceOf\",[{\"type\":\"Hash160\",\"value\":\"0x6e332d6c6564676572206e6f206163636f756e74\"}]]]": {
+"exception": "at instruction 58 (SYSCALL): System.Contract.Call failed: called contract 53186ae99546421509079d44a5383ed26e3bca44 not found: key not found",
+"stack": [],
+"state": "FAULT"
+},
+"[\"invokefunctionhistoric\",[6223215,\"0x53186ae99546421509079d44a5383ed26e3bca44\",\"balanceOf\",[{\"type\":\"Hash160\",\"value\":\"0xcc638d55d99fc81295daccbaf722b84f179fb9c4\"}]]]": {
+"exception": "at instruction 58 (SYSCALL): System.Contract.Call failed: called contract 53186ae99546421509079d44a5383ed26e3bca44 not found: key not found",
 "stack": [],
 "state": "FAULT"
 },
@@ -2870,6 +2890,16 @@
 }
 ],
 "state": "HALT"
+},
+"[\"invokefunctionhistoric\",[6223215,\"0xb249c1c038545a9e9d223f54accd85e457e4909e\",\"balanceOf\",[{\"type\":\"Hash160\",\"value\":\"0x6e332d6c6564676572206e6f206163636f756e74\"}]]]": {
+"exception": "at instruction 58 (SYSCALL): System.Contract.Call failed: called contract b249c1c038545a9e9d223f54accd85e457e4909e not found: key not found",
+"stack": [],
+"state": "FAULT"
+},
+"[\"invokefunctionhistoric\",[6223215,\"0xb249c1c038545a9e9d223f54accd85e457e4909e\",\"balanceOf\",[{\"type\":\"Hash160\",\"value\":\"0xcc638d55d99fc81295daccbaf722b84f179fb9c4\"}]]]": {
+"exception": "at instruction 58 (SYSCALL): System.Contract.Call failed: called contract b249c1c038545a9e9d223f54accd85e457e4909e not found: key not found",
+"stack": [],
+"state": "FAULT"
 },
 "[\"invokefunctionhistoric\",[6223215,\"0xcd10d9f697230b04d9ebb8594a1ffe18fa95d9ad\",\"balanceOf\",[{\"type\":\"Hash160\",\"value\":\"0xcc638d55d99fc81295daccbaf722b84f179fb9c4\"}]]]": {
 "exception": null,

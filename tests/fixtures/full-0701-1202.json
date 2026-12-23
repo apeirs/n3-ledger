@@ -2306,12 +2306,32 @@
 ],
 "state": "HALT"
 },
+"[\"invokefunctionhistoric\",[15398900,\"0x53186ae99546421509079d44a5383ed26e3bca44\",\"balanceOf\",[{\"type\":\"Hash160\",\"value\":\"0x6e332d6c6564676572206e6f206163636f756e74\"}]]]": {
+"exception": null,
+"stack": [
+{
+"type": "Integer",
+"value": "10000000000000000"
+}
+],
+"state": "HALT"
+},
 "[\"invokefunctionhistoric\",[15398900,\"0x90591dbfddd3c5a8e8fd0b5c8eb4a904e13a4c32\",\"balanceOf\",[{\"type\":\"Hash160\",\"value\":\"0x52503b1be0a2eac672ac67415fdcd0a266b192f4\"}]]]": {
 "exception": null,
 "stack": [
 {
 "type": "Integer",
 "value": "33000000000"
+}
+],
+"state": "HALT"
+},
+"[\"invokefunctionhistoric\",[15398900,\"0xb249c1c038545a9e9d223f54accd85e457e4909e\",\"balanceOf\",[{\"type\":\"Hash160\",\"value\":\"0x6e332d6c6564676572206e6f206163636f756e74\"}]]]": {
+"exception": null,
+"stack": [
+{
+"type": "Integer",
+"value": "10000000000000000"
 }
 ],
 "state": "HALT"

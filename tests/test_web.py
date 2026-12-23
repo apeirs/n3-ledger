@@ -91,9 +91,18 @@ class SameAsPython(unittest.TestCase):
                     self.assertEqual({t["adds"] for t in js["totals"]}, {True})
 
     def test_the_clean_cases_verify(self):
-        for name, addr, start, end in (ACCEPT, FULL, BUSY_CASE, COMMITTEE_CASE, GHOSTMARKET_CASE):
+        for name, addr, start, end in (ACCEPT, FULL, BUSY_CASE, COMMITTEE_CASE):
             with self.subTest(name):
                 self.assertTrue(self.same(tape(name), addr, start, end)["verified"])
+
+    def test_a_lost_nft_collection_never_verifies(self):
+        t = tape(GHOSTMARKET_CASE[0])
+        for k, v in t.items():
+            if k.startswith('["getnep11transfers"'):
+                for side in ("sent", "received"):
+                    v[side] = [e for e in v[side] if not e["assethash"].startswith("0x577a51f7")]
+        js = self.same(t, *GHOSTMARKET_CASE[1:])
+        self.assertFalse(js["verified"])
 
     def test_a_lost_transfer_fails(self):
         t = tape(ACCEPT[0])
@@ -133,7 +142,7 @@ class SameAsPython(unittest.TestCase):
 
     def test_hostile_token_symbols(self):
         for sym in ('=HYPERLINK("http://x","y")', "+1", "-1", "@SUM(A1)", "\t=1", 'a,"b"\nc', "<img src=x onerror=alert(1)>",
-                    "\ufeffX", "Ünï", ""):
+                    "\ufeffX", "Ünï", "", "G\u0410S", "\uff27\uff21\uff33", "neo", "gas"):
             with self.subTest(sym):
                 t = tape(GHOSTMARKET_CASE[0])
                 key = next(k for k in t if '"symbol"' in k and GAS not in k and "ef4073a0" not in k)
@@ -177,9 +186,10 @@ class SameAsPython(unittest.TestCase):
         items = [{"type": "Any", "value": None}, {"type": "Boolean", "value": True}, {"type": "Array", "value": []},
                  {"type": "ByteString", "value": ""}, {"type": "ByteString", "value": b64(b"\x00\x5a\xf3\xae\x07")},
                  {"type": "Buffer", "value": b64(b"\xff\xff")}, {"type": "ByteString", "value": b64(b"a" * 33)},
-                 {"type": "Integer", "value": "-5"}]
+                 {"type": "Integer", "value": "-5"}, {"type": "Integer", "value": "255"},
+                 {"type": "Integer", "value": "256"}, {"type": "Integer", "value": "2147483648"}]
         for part in ('["invokefunctionhistoric",[15398900,"0x90591d', '["invokefunction",["0x90591dbfddd3c5a8e8fd0b5c8eb4a904e13a4c32","decimals"'):
-            for item in items[:7] if "decimals" in part else items:
+            for item in items:
                 with self.subTest(part=part[:20], item=item):
                     t = tape(FULL[0])
                     t[next(k for k in t if k.startswith(part))]["stack"] = [item]

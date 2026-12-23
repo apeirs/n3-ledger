@@ -10,6 +10,8 @@ const VERSION = "0.5.0";
 const NEO = "0xef4073a0f2b305a38ec4050e4d3d28bc40ea63f5";
 const GAS = "0xd2a4cff31913016155e38e474a2c06d08be276cf";
 const PAGE = 1000; // NeoGo's maximum page size for getnep17transfers / getnep11transfers
+const NFT_LIST_MAX = 100; // NeoGo's default MaxNEP11Tokens: getnep11balances stops there, in no fixed contract order
+const NOBODY = "0x" + [..."n3-ledger no account"].map((c) => c.charCodeAt(0).toString(16)).join(""); // a contract that gives this account a balance invents them
 const WINDOW_DAYS = 30;
 const FANOUT = 32;
 const DAY_MS = 86400000;
@@ -237,17 +239,18 @@ async function assetInfo(rpc, hashes, nep11) {
     let symbol = h.slice(0, 10), decimals = 0;
     try {
       const s = stackValue(res[2 * i].stack[0]), d = stackValue(res[2 * i + 1].stack[0]);
-      if (s instanceof Uint8Array && typeof d === "bigint") {
+      if (s instanceof Uint8Array && typeof d === "bigint" && d >= 0n && d <= 255n) {
         symbol = new TextDecoder("utf-8", { ignoreBOM: true }).decode(s);
         decimals = Number(d);
       }
     } catch { /* keep the short hash */ }
     out.set(h, { hash: h, symbol, decimals, nep11: nep11.has(h), fmt: (raw) => formatAmount(raw, decimals) });
   });
-  // Any contract may call itself "GAS": of tokens with the same symbol only the native one keeps it bare.
-  const bare = (a) => a.symbol.replace(/[^!-~]/g, "").toUpperCase(), all = [...out.values()], seen = new Map();
-  for (const a of all) seen.set(bare(a), (seen.get(bare(a)) || 0) + 1);
-  const twins = all.filter((a) => a.hash !== NEO && a.hash !== GAS && seen.get(bare(a)) > 1);
+  // Any contract may call itself "GAS". A symbol that is also NEO's, GAS's or another token's here, or that is not
+  // printable ASCII as NEP-17 asks (so it can look like another), gets the contract hash.
+  const all = [...out.values()].filter((a) => a.hash !== NEO && a.hash !== GAS), seen = new Map([["NEO", 1], ["GAS", 1]]);
+  for (const a of all) seen.set(a.symbol.toUpperCase(), (seen.get(a.symbol.toUpperCase()) || 0) + 1);
+  const twins = all.filter((a) => seen.get(a.symbol.toUpperCase()) > 1 || !/^[!-~]+$/.test(a.symbol));
   for (const a of twins) a.symbol = `${a.symbol} ${a.hash}`;
   return out;
 }
@@ -443,11 +446,14 @@ async function reconcile(rpc, led, myHash, check, progress) { // opening + rows 
 }
 
 async function checkOtherTokens(rpc, led, myHash, check, progress) { // tokens held today that the transfer log never named
-  const name = "other tokens", moved = new Map(); // contract -> block of its last transfer for this account, 0 = never
+  const name = "other tokens", moved = new Map(); // contract -> block of its last transfer for this account, 0 = none known
+  let nfts = 0;
   try {
     for (const m of ["getnep17balances", "getnep11balances"])
-      for (const b of (await rpc.call(m, [led.address])).balance || [])
+      for (const b of (await rpc.call(m, [led.address])).balance || []) {
+        nfts += (b.tokens || []).length;
         moved.set(b.assethash.toLowerCase(), Math.max(...(b.tokens && b.tokens.length ? b.tokens : [b]).map((x) => Number(x.lastupdatedblock || 0))));
+      }
   } catch (exc) {
     if (!(exc instanceof RpcError)) throw exc;
     check(name, null, `not verifiable on this node (${exc.message})`);
@@ -456,9 +462,17 @@ async function checkOtherTokens(rpc, led, myHash, check, progress) { // tokens h
   const others = [...moved.keys()].filter((a) => !led.assets.has(a)).sort(cmp);
   const lost = others.filter((a) => led.firstBlock <= moved.get(a) && moved.get(a) <= led.lastBlock)
     .map((a) => `${a} last moved in block ${thousands(moved.get(a))}, inside these dates`);
-  const later = others.filter((a) => moved.get(a) > led.lastBlock), unknown = [];
-  if (later.length) { // moved since; what it held in the range is on chain
-    progress(`checking ${later.length} token(s) that moved after these dates`);
+  let unknown = [], silent = others.filter((a) => !moved.get(a)); // held, but the node knows no transfer: fake tokens do that
+  if (silent.length) {
+    progress(`checking ${silent.length} token(s) without a known transfer`);
+    const nobody = await balances(rpc, led.lastBlock, NOBODY, silent, true);
+    unknown = silent.filter((a) => typeof nobody.get(a) === "string").map((a) => `${a}: ${nobody.get(a)}`);
+    silent = silent.filter((a) => nobody.get(a));
+  }
+  // Of the rest that moved later or silently, what the account held at both ends of the range is on chain.
+  const later = others.filter((a) => !silent.includes(a) && !(moved.get(a) > 0 && moved.get(a) <= led.lastBlock));
+  if (later.length) {
+    progress(`checking ${later.length} other token(s) at blocks ${thousands(led.firstBlock - 1)} and ${thousands(led.lastBlock)}`);
     const [before, after] = await Promise.all([
       balances(rpc, led.firstBlock - 1, myHash, later, true),
       balances(rpc, led.lastBlock, myHash, later, true)]); // not deployed yet = held nothing
@@ -468,11 +482,11 @@ async function checkOtherTokens(rpc, led, myHash, check, progress) { // tokens h
       else if (o !== c) lost.push(`${a} went from ${o} to ${c} (smallest units)`);
     }
   }
-  const fake = others.filter((a) => !moved.get(a));
+  if (nfts >= NFT_LIST_MAX) unknown.push(`it lists ${nfts} NFTs and NeoGo stops at ${NFT_LIST_MAX}, so there may be more`);
   if (lost.length) check(name, false, "the transfer log has no entry for " + lost.join("; "));
   else if (unknown.length) check(name, null, `not verifiable on this node (${unknown[0]})`);
-  else check(name, true, `${others.length - fake.length} more held today, none moved in these dates` + (fake.length
-    ? `; ignored ${fake.length} that report a balance but were never transferred to this account, as fake tokens do: ${fake.join(", ")}` : ""));
+  else check(name, true, `${others.length - silent.length} more held today, none moved in these dates` + (silent.length
+    ? `; ignored ${silent.length} that claim a balance even for an account nobody has, as fake tokens do: ${silent.join(", ")}` : ""));
 }
 
 async function checkOwners(rpc, led, myHash, check, progress) { // each NFT id moved is where its last move says

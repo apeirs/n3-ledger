@@ -37,7 +37,7 @@ python3 -m http.server --directory web 8000    # then open http://localhost:8000
 - A token chooses its own symbol, so symbols are shown as plain text, and one that starts like a spreadsheet formula
   gets a leading apostrophe in the CSV (also in the Python tool).
 - Not in the page: `--json` and `--compare`. A year of a normal account takes about 10 seconds on MainNet. COZ's
-  TestNet nodes need about 12 seconds for each historic balance query (2026-12-23), so TestNet takes about half a
+  TestNet nodes need about 12 seconds for each historic balance query (2026-12-23), so TestNet takes up to a
   minute. For accounts with thousands of transactions use the command line.
 
 ## Why
@@ -77,7 +77,7 @@ n3-ledger NiD9ny9tc3e7BQMtbwexKbGK7caxMQ7v3p  2026-11-24 00:00:00Z .. 2026-11-27
   [ok  ] fees: 1 fee burn(s) matched to 1 own transaction(s), sysfee + netfee exact
   [ok  ] balance NEO: opening 1 + 1436 = closing 1437
   [ok  ] balance GAS: opening 27.33331395 - 0.00606768 = closing 27.32724627
-  [ok  ] other tokens: 1 more held today, none moved in these dates; ignored 2 that report a balance but were never transferred to this account, as fake tokens do: 0x53186ae99546421509079d44a5383ed26e3bca44, 0xb249c1c038545a9e9d223f54accd85e457e4909e
+  [ok  ] other tokens: 1 more held today, none moved in these dates; ignored 2 that claim a balance even for an account nobody has, as fake tokens do: 0x53186ae99546421509079d44a5383ed26e3bca44, 0xb249c1c038545a9e9d223f54accd85e457e4909e
   balances reconcile: opening + rows = closing for every asset
 ```
 
@@ -99,7 +99,7 @@ Claims and votes, from the same account in July:
   [ok  ] fees: 3 fee burn(s) matched to 3 own transaction(s), sysfee + netfee exact
   [ok  ] balance NEO: opening 1502 - 431 = closing 1071
   [ok  ] balance GAS: opening 1.04394716 + 0.77978642 = closing 1.82373358
-  [ok  ] other tokens: 1 more held today, none moved in these dates; ignored 2 that report a balance but were never transferred to this account, as fake tokens do: 0x53186ae99546421509079d44a5383ed26e3bca44, 0xb249c1c038545a9e9d223f54accd85e457e4909e
+  [ok  ] other tokens: 1 more held today, none moved in these dates; ignored 2 that claim a balance even for an account nobody has, as fake tokens do: 0x53186ae99546421509079d44a5383ed26e3bca44, 0xb249c1c038545a9e9d223f54accd85e457e4909e
 ```
 
 The vote moved no token, so a transfer list cannot show it. `n3-ledger` finds it through its fee burn and names
@@ -195,7 +195,7 @@ n3-ledger NiD9ny9tc3e7BQMtbwexKbGK7caxMQ7v3p  2026-01-01 00:00:00Z .. 2026-12-11
   [ok  ] balance NEO: opening 0 + 947 = closing 947
   [ok  ] balance GAS: opening 0 + 27.94856135 = closing 27.94856135
   [ok  ] balance ngasx.com: opening 0 + 330 = closing 330
-  [ok  ] other tokens: 0 more held today, none moved in these dates; ignored 2 that report a balance but were never transferred to this account, as fake tokens do: 0x53186ae99546421509079d44a5383ed26e3bca44, 0xb249c1c038545a9e9d223f54accd85e457e4909e
+  [ok  ] other tokens: 0 more held today, none moved in these dates; ignored 2 that claim a balance even for an account nobody has, as fake tokens do: 0x53186ae99546421509079d44a5383ed26e3bca44, 0xb249c1c038545a9e9d223f54accd85e457e4909e
   [FAIL] compare: 0 transaction(s) of the chain missing from the export, 1 with a different amount, 0 in the export but not in the ledger
   balances reconcile: opening + rows = closing for every asset
 error: neon-2026.csv differs from the chain (see above)
@@ -243,9 +243,9 @@ n3-ledger Ndr9zZP9R2bzHN62skQMEpQufLYuGXBucV  2024-10-14 00:00:00Z .. 2024-10-21
   [ok  ] balance GAS: opening 121.0132742 + 0 = closing 121.0132742
   [ok  ] balance GHOST: opening 1772 + 9 = closing 1781
   [ok  ] balance N3: opening 535 - 1 = closing 534
-  [ok  ] other tokens: 10 more held today, none moved in these dates; ignored 2 that report a balance but were never transferred to this account, as fake tokens do: 0x53186ae99546421509079d44a5383ed26e3bca44, 0xb249c1c038545a9e9d223f54accd85e457e4909e
+  [skip] other tokens: not verifiable on this node (it lists 100 NFTs and NeoGo stops at 100, so there may be more)
   [ok  ] nft owners: ownerOf after block 6,223,215 for all 34 token id(s) moved: 19 received are held, 11 sent are not, 4 moved more than once: GHOST #4e26 (in, out) not held; GHOST #6126 (in, out) not held; GHOST #ff21 (in, out) not held; N3 #4f20233134323020436f6d706f736162696c697479 (out, in) held
-  balances reconcile: opening + rows = closing for every asset, and every NFT moved is where the rows say
+warning: some balances could not be verified on this node (see [skip] above)
 $ grep 0xd00d31616f nft.csv
 6182232,2024-10-14 06:43:25Z,0xd00d31616f7ef07561d79e2e0428c600e7c912ca6fdd8362f42a13fd1ae657ce,RECEIVED,NM6WK4xbVWGYCjzEUxLmQeJVVoKpzaqBxb,Ndr9zZP9R2bzHN62skQMEpQufLYuGXBucV,1,GHOST,0,NM6WK4xbVWGYCjzEUxLmQeJVVoKpzaqBxb,,a625
 6182232,2024-10-14 06:43:25Z,0xd00d31616f7ef07561d79e2e0428c600e7c912ca6fdd8362f42a13fd1ae657ce,RECEIVED,NM6WK4xbVWGYCjzEUxLmQeJVVoKpzaqBxb,Ndr9zZP9R2bzHN62skQMEpQufLYuGXBucV,1,GHOST,0,NM6WK4xbVWGYCjzEUxLmQeJVVoKpzaqBxb,,a525
@@ -284,8 +284,10 @@ fails even when the count is right.
 - **other tokens**: a token that the transfer log leaves out altogether has no row to check. So for every other token
   the node lists as held by this account today, the node's block of its last transfer must not lie in the range; if
   that block is later, `balanceOf` before and after the range must be the same. A token that is missing from the log
-  and no longer held today is not found this way. Contracts that report a balance without ever having sent this
-  account anything (block 0; two on mainnet call themselves GAS) are named and ignored.
+  and no longer held today is not found this way. For a token whose last transfer the node does not know (block 0),
+  `balanceOf` is also asked for an address nobody has: a contract that claims a balance there too invents them (two
+  on mainnet call themselves GAS) and is named and ignored; any other is compared before and after the range. NeoGo
+  lists at most 100 NFTs per account, so for an account with that many this check is `[skip]` and the run exits 2.
 
 - **nft owners**: for every token id of an indivisible NFT (0 decimals) that the range moved, including ones that
   moved more than once, `ownerOf` after the last block agrees with its last move: held if in, not held if out.
@@ -352,8 +354,9 @@ holds the recorded neo-cli answers.
 ## Limits
 
 - A range that reaches past the newest block is exported up to that block, and the output says so.
-- When two tokens in one export have the same symbol, each carries its contract hash (`GAS 0x53186a…`). Only the real
-  NEO and GAS keep the bare name.
+- When two tokens in one export have the same symbol, each carries its contract hash (`GAS 0x53186a…`). So does
+  any token other than the real NEO and GAS that uses their name in upper or lower case, and any symbol that is
+  empty or has a space, control or non-ASCII character, which can be made to look like another one.
 - The node must be a NeoGo node with the NEP-17 transfer log and historic state, like the public COZ nodes
   (`mainnet1..5.neo.coz.io`). A C# node with the TokensTracker plugin does not log fee burns, so fees and
   fee-only transactions cannot be found there; the run says so and fails the fee check instead of exporting

@@ -7,6 +7,8 @@ from helpers import (ACCEPT, BUSY, BUSY_CASE, CLAIM, COMMITTEE_CASE, CSHARP, FUL
 
 from n3ledger import ledger as L
 from n3ledger.ledger import GAS, NEO, LedgerError, build
+from n3ledger.codec import to_hash
+from n3ledger.rpc import _key
 
 
 def run(case, edit=None, check=True):
@@ -108,7 +110,7 @@ class TamperTests(unittest.TestCase):
             for k in [k for k in t if k.startswith('["invokefunctionhistoric"')]:
                 t[k] = {"__error__": "invokefunctionhistoric: Method not found", "code": -32601}
         led = run(ACCEPT, edit)
-        self.assertEqual(checks(led), {"fees": True, "balance NEO": None, "balance GAS": None, "other tokens": True})
+        self.assertEqual(checks(led), {"fees": True, "balance NEO": None, "balance GAS": None, "other tokens": None})
         self.assertTrue(led.ok())
         self.assertFalse(led.verified())
 
@@ -159,7 +161,29 @@ class OtherTokensTests(unittest.TestCase):
     def test_tokens_that_only_claim_a_balance_are_named_and_do_not_fail(self):
         ok, text = self.detail(run(ACCEPT))
         self.assertIs(ok, True)
-        self.assertIn("ignored 2 that report a balance but were never transferred to this account", text)
+        self.assertIn("ignored 2 that claim a balance even for an account nobody has", text)
+
+    def test_a_real_token_without_a_known_transfer_is_compared(self):
+        def edit(t):
+            self.lose_ngasx(t)
+            t[f'["getnep17balances",["{ME}"]]']["balance"][:] = [{"assethash": NGASX, "lastupdatedblock": 0}]
+            t[_key("invokefunctionhistoric", [15398900, NGASX, "balanceOf", [
+                {"type": "Hash160", "value": to_hash(L.NOBODY)}]])] = {
+                    "state": "HALT", "stack": [{"type": "Integer", "value": "0"}]}
+        ok, text = self.detail(run(FULL, edit))
+        self.assertIs(ok, False)
+        self.assertIn(f"{NGASX} went from 0 to 33000000000", text)
+
+    def test_a_cut_nft_list_is_not_a_pass(self):
+        def edit(n):
+            def f(t):
+                t[f'["getnep11balances",["{ME}"]]'] = {"balance": [
+                    {"assethash": "0x" + "ab" * 20, "tokens": [{"lastupdatedblock": 1}] * n}]}
+            return f
+        self.assertIs(self.detail(run(ACCEPT, edit(99)))[0], True)
+        ok, text = self.detail(run(ACCEPT, edit(100)))
+        self.assertIsNone(ok)
+        self.assertIn("it lists 100 NFTs", text)
 
     def test_a_node_without_the_list_is_not_a_pass(self):
         def edit(t):
@@ -192,7 +216,7 @@ class OddTokenTests(unittest.TestCase):
         self.assertTrue(checks(run(FULL, self.answer({"type": "ByteString", "value": raw})))["balance ngasx.com"])
 
     def test_a_token_that_calls_itself_gas_carries_its_contract(self):
-        for name in ("GAS", "gas", " GAS", "G\u200bAS"):
+        for name in ("GAS", "gas", " GAS", "G\u200bAS", "G\u0410S", "\uff27\uff21\uff33", "neo", ""):
             with self.subTest(name):
                 def edit(t):
                     t[f'["invokefunction",["{NGASX}","symbol",[]]]']["stack"][0]["value"] = \

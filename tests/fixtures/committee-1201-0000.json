@@ -1510,6 +1510,26 @@
 ],
 "state": "HALT"
 },
+"[\"invokefunctionhistoric\",[15345215,\"0x53186ae99546421509079d44a5383ed26e3bca44\",\"balanceOf\",[{\"type\":\"Hash160\",\"value\":\"0x6e332d6c6564676572206e6f206163636f756e74\"}]]]": {
+"exception": null,
+"stack": [
+{
+"type": "Integer",
+"value": "10000000000000000"
+}
+],
+"state": "HALT"
+},
+"[\"invokefunctionhistoric\",[15345215,\"0xb249c1c038545a9e9d223f54accd85e457e4909e\",\"balanceOf\",[{\"type\":\"Hash160\",\"value\":\"0x6e332d6c6564676572206e6f206163636f756e74\"}]]]": {
+"exception": null,
+"stack": [
+{
+"type": "Integer",
+"value": "10000000000000000"
+}
+],
+"state": "HALT"
+},
 "[\"invokefunctionhistoric\",[15345215,\"0xd2a4cff31913016155e38e474a2c06d08be276cf\",\"balanceOf\",[{\"type\":\"Hash160\",\"value\":\"0x7ecf1e34233a0965adc3bebc82586fb67ca477ec\"}]]]": {
 "exception": null,
 "stack": [
