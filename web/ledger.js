@@ -16,9 +16,10 @@ const WINDOW_DAYS = 30;
 const FANOUT = 32;
 const DAY_MS = 86400000;
 const MAX_BATCH = 40;
+// Nodes with a complete transfer log. mainnet5, testnet1 and testnet2.neo.coz.io run with SaveInvocations: see logGaps().
 const NETWORKS = {
-  mainnet: [1, 2, 3, 4, 5].map((i) => `https://mainnet${i}.neo.coz.io:443`),
-  testnet: [1, 2].map((i) => `https://testnet${i}.neo.coz.io:443`),
+  mainnet: [1, 2, 3, 4].map((i) => `https://mainnet${i}.neo.coz.io:443`),
+  testnet: ["https://rpc.t5.n3.nspcc.ru:20331"],
 };
 
 class LedgerError extends Error {}
@@ -152,11 +153,12 @@ async function blockSpan(rpc, loMs, hiMs) {
 // -- JSON-RPC -------------------------------------------------------------------------------
 class Rpc {
   constructor(urls, { timeout = 30000, retries = 3 } = {}) {
-    Object.assign(this, { urls, timeout, retries, preferred: 0 });
+    Object.assign(this, { urls, timeout, retries, preferred: 0, logUrls: new Set() }); // logUrls: whose transfer log was read
   }
 
   async post(body) {
     let last;
+    const readsLog = [body].flat().some((r) => r.method.startsWith("getnep"));
     for (let attempt = 0; attempt < this.retries; attempt++) {
       let serverErrors = 0;
       for (let i = 0; i < this.urls.length; i++) {
@@ -172,6 +174,7 @@ class Rpc {
           }
           const out = await r.json();
           this.preferred = at;
+          if (readsLog) this.logUrls.add(this.urls[at]);
           return out;
         } catch (exc) { last = exc; }
       }
@@ -185,6 +188,13 @@ class Rpc {
     const out = await this.post({ jsonrpc: "2.0", id: 1, method, params });
     if (out.error) throw new RpcError(`${method}: ${out.error.message} ${out.error.data || ""}`.trim(), out.error.code);
     return out.result;
+  }
+
+  async logVersions() { // [URL, getversion answer or RpcError] of every node whose transfer log was read, asked directly
+    return Promise.all([...this.logUrls].sort(cmp).map(async (url) => {
+      try { return [url, await new Rpc([url], this).call("getversion", [])]; }
+      catch (exc) { if (!(exc instanceof RpcError)) throw exc; return [url, exc]; }
+    }));
   }
 
   async batch(requests) { // errors become RpcError objects in the list
@@ -203,6 +213,13 @@ class Rpc {
     }
     return results;
   }
+}
+
+function logGaps(version) { // why a node's transfer log cannot be trusted, or null; the reasons are in rpc.py
+  if (version instanceof RpcError || !version) return `did not say how it runs (${version ? version.message : "None"}), so its transfer log may miss transfers`;
+  if (!version.application?.saveinvocations) return null;
+  const node = { 860833102: NETWORKS.mainnet[0], 894710606: NETWORKS.testnet[0] }[version.protocol?.network] ?? "one without that setting";
+  return `runs with SaveInvocations, so its transfer log can miss transfers (nspcc-dev/neo-go#4558); use ${node}`;
 }
 
 async function strictBatch(rpc, method, params) {
@@ -395,6 +412,12 @@ async function build(rpc, ref, start, end, progress = () => {}) {
   await reconcile(rpc, led, myHash, check, progress);
   await checkOtherTokens(rpc, led, myHash, check, progress);
   await checkOwners(rpc, led, myHash, check, progress);
+  // Every check above starts from the transfer log: if that can miss transfers, one that passed proves nothing.
+  const gaps = (await rpc.logVersions()).map(([url, v]) => [url, logGaps(v)]).filter(([, why]) => why);
+  if (gaps.length) {
+    for (const c of led.checks) if (c.ok) Object.assign(c, { ok: null, detail: "not verifiable on this node (see transfer log)" });
+    check("transfer log", null, gaps.map(([url, why]) => `${url} ${why}`).join("; "));
+  }
   return led;
 }
 

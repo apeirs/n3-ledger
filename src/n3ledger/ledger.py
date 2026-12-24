@@ -20,7 +20,7 @@ from dataclasses import dataclass, field
 from typing import Any, Callable
 
 from .codec import address_to_le, b64e, format_amount, stack_value, to_address, to_hash
-from .rpc import RpcError
+from .rpc import RpcError, log_gaps
 from .timefind import block_span, day_range, when, windows
 
 NEO = "0xef4073a0f2b305a38ec4050e4d3d28bc40ea63f5"
@@ -29,6 +29,8 @@ PAGE = 1000  # NeoGo's maximum page size for getnep17transfers / getnep11transfe
 NFT_LIST_MAX = 100  # NeoGo's default MaxNEP11Tokens: getnep11balances stops there, in no fixed contract order
 NOBODY = to_address("0x" + b"n3-ledger no account".hex())  # a contract that gives this account a balance invents them
 WINDOW_DAYS = 30
+
+LOG_CHECK = "transfer log"  # only there when a node's log cannot be trusted
 
 KINDS = ("transfer", "claim", "vote", "fee-only", "other")
 
@@ -346,6 +348,7 @@ def build(rpc: Any, ref: str, start: str, end: str, check: bool = True,
         reconcile(rpc, led, progress)
         check_other_tokens(rpc, led, progress)
         check_owners(rpc, led, progress)
+    check_log(rpc, led)
     return led
 
 
@@ -441,6 +444,16 @@ def reconcile(rpc: Any, led: Ledger, progress: Callable[[str], None] = lambda _m
                                     f"but balanceOf after block {led.last_block:,} is {asset.fmt(c)} "
                                     f"(difference {asset.fmt(c - o - moved)}): rows are missing or wrong"))
 
+
+def check_log(rpc: Any, led: Ledger) -> None:
+    """Every check above starts from the node's transfer log. If a node that was read can leave transfers out of it,
+    a check that passed proves nothing: a token that came and left again may be missing. One that failed still did."""
+    gaps = [f"{url} {why}" for url, why in ((u, log_gaps(v)) for u, v in rpc.log_versions()) if why]
+    if gaps:
+        for c in led.checks:
+            if c.ok:
+                c.ok, c.detail = None, "not verifiable on this node (see transfer log)"
+        led.checks.append(Check(LOG_CHECK, None, "; ".join(gaps)))
 
 
 def check_other_tokens(rpc: Any, led: Ledger, progress: Callable[[str], None] = lambda _m: None) -> None:

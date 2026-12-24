@@ -3,7 +3,7 @@
 //   PLAYWRIGHT=/path/to/node_modules/playwright CHROME=/path/to/chrome node tests/browser_check.js
 //   ... node tests/browser_check.js ADDRESS FROM TO [mainnet|testnet]     # one case instead of the list below
 //
-// Live (COZ's public nodes) and run by hand: not in the unit tests, not in CI. The browser driver comes from the
+// Live (public nodes) and run by hand: not in the unit tests, not in CI. The browser driver comes from the
 // environment, so the project keeps having no dependencies: PLAYWRIGHT is Playwright's node module (default: whatever
 // `require("playwright")` finds), CHROME a Chrome or Chromium binary (default: Playwright's own), PYTHON the Python
 // to run the command line with (default: python3).
@@ -28,7 +28,7 @@ const CASES = [
   [ME, "2026-12-01", TODAY, "mainnet"], // not over yet
   ["NXnGZLm1VzhioucDhx883jFPTn38biNEjW", "2026-07-01", "2026-12-11", "mainnet"],
   ["NM6WK4xbVWGYCjzEUxLmQeJVVoKpzaqBxb", "2024-10-01", "2024-10-31", "mainnet"],
-  [ME, "2026-12-01", "2026-12-20", "testnet"],
+  ["NWGB37Ms7PCXhajNnuXqaf3sq3DJgvZEd1", "2026-12-08", "2026-12-08", "testnet"],
 ];
 const TRIES = 3; // only for dates that are not over, where a new block between the two runs can add a line
 const MARK = { 0: "", 1: "-DOES-NOT-RECONCILE", 2: "-unverified" }, VERDICT = { 0: "ok", 1: "bad", 2: "warn" };

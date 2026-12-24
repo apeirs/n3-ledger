@@ -9,6 +9,8 @@ import subprocess
 import tempfile
 import unittest
 
+from test_log_gaps import came_and_left, saves_invocations
+
 from helpers import (ACCEPT, BUSY_CASE, COMMITTEE_CASE, CSHARP, FULL, GHOSTMARKET_CASE, HERE, ME, PAYOUT, tape,
                      transfers_key)
 
@@ -46,6 +48,9 @@ class QuietChain:
             return {"balance": []}
         symbol = {"type": "ByteString", "value": base64.b64encode(b"GAS" if params[0] == GAS else b"NEO").decode()}
         return {"state": "HALT", "stack": [symbol if params[1] == "symbol" else {"type": "Integer", "value": "0"}]}
+
+    def log_versions(self):
+        return [("this node", {"useragent": "/NEO-GO:0.124.0/", "protocol": {"network": 860833102}})]
 
     def batch(self, reqs, lane=0):
         return [self.call(m, p) for m, p in reqs]
@@ -94,6 +99,21 @@ class SameAsPython(unittest.TestCase):
         for name, addr, start, end in (ACCEPT, FULL, BUSY_CASE, COMMITTEE_CASE):
             with self.subTest(name):
                 self.assertTrue(self.same(tape(name), addr, start, end)["verified"])
+
+    def test_a_node_whose_log_can_miss_transfers_never_verifies(self):
+        t = tape(FULL[0])
+        came_and_left(t)
+        self.assertTrue(self.same(t, *FULL[1:])["verified"])  # the log alone cannot show it, which is why the node is asked
+        for version in (None, {"__error__": "getversion: Method not found", "code": -32601},
+                        {"application": {"saveinvocations": True}, "protocol": {"network": 894710606}},
+                        {"application": {"saveinvocations": True}, "protocol": {"network": 1}}):
+            with self.subTest(version):
+                saves_invocations(t)
+                if version:
+                    t['["getversion",[]]'] = version
+                js = self.same(t, *FULL[1:])
+                self.assertEqual((js["verified"], js["failed"]), (False, False))
+                self.assertNotIn("none moved", str(js["checks"]))
 
     def test_a_lost_nft_collection_never_verifies(self):
         t = tape(GHOSTMARKET_CASE[0])
@@ -278,9 +298,16 @@ class PageRuns(unittest.TestCase):
         self.assertEqual(out["files"], [f"n3-ledger-{ME}-2026-11-24-2026-11-27-{k}.csv" for k in ("events", "transactions")])
         self.assertNotIn("Complete", out["verdict"])  # a token missing from the log and no longer held is not found
 
+    def test_a_node_whose_log_can_miss_transfers(self):
+        t = tape(ACCEPT[0])
+        saves_invocations(t)
+        out = self.page(t, *ACCEPT[1:])
+        self.assertEqual(out["color"], "warn")
+        self.assertEqual([n.endswith("-unverified.csv") for n in out["files"]], [True, True])
+
     def test_nodes_that_fail_never_give_a_file_that_looks_checked(self):
         steps = ("getblockcount", "getnep17transfers", "getnep11transfers", "getblock", "getrawtransaction", "getapplicationlog",
-                 "invokefunction", "invokefunctionhistoric", "getnep17balances", "getnep11balances")
+                 "invokefunction", "invokefunctionhistoric", "getnep17balances", "getnep11balances", "getversion")
         for fail in ("http", "html", "offline", "odd"):
             for step in steps:
                 with self.subTest(fail=fail, step=step):

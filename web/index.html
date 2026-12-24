@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src https://mainnet1.neo.coz.io:443 https://mainnet2.neo.coz.io:443 https://mainnet3.neo.coz.io:443 https://mainnet4.neo.coz.io:443 https://mainnet5.neo.coz.io:443 https://testnet1.neo.coz.io:443 https://testnet2.neo.coz.io:443; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src https://mainnet1.neo.coz.io:443 https://mainnet2.neo.coz.io:443 https://mainnet3.neo.coz.io:443 https://mainnet4.neo.coz.io:443 https://rpc.t5.n3.nspcc.ru:20331; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="no-referrer">
 <meta name="description" content="Export a Neo N3 account's history as CSV, with real fees, claimed GAS and a balance check.">
 <title>n3-ledger: Neo N3 account history as CSV</title>
@@ -47,8 +47,8 @@ account paid it, and a check that the lines add up to the balance on chain.</p>
 </section>
 
 <footer>
-<p>Your browser asks COZ's public Neo nodes directly. There is no server in between, no wallet connection and no tracking.
-No prices and no tax advice.</p>
+<p>Your browser asks public Neo nodes directly: COZ's for MainNet, NSPCC's for TestNet. There is no server in
+between, no wallet connection and no tracking. No prices and no tax advice.</p>
 <p><a href="https://github.com/apeirs/n3-ledger">Source and command-line version</a> (Apache-2.0)</p>
 </footer>
 </main>

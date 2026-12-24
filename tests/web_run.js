@@ -14,6 +14,7 @@ function answer(method, params) {
 }
 const rpc = {
   async call(m, p) { const v = answer(m, p); if (v instanceof L.RpcError) throw v; return v; },
+  async logVersions() { return [["this node", answer("getversion", [])]]; },
   async batch(reqs) {
     const out = reqs.map(([m, p]) => answer(m, p));
     if (out.length > 1 && out.every((r) => r instanceof L.RpcError)) throw out[0]; // the whole batch failed when recorded
