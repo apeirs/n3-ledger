@@ -67,6 +67,31 @@ class LogGaps(unittest.TestCase):
         self.assertFalse(led.verified())
         self.assertIn("did not say how it runs", led.checks[-1].detail)
 
+    def test_neogo_versions_that_hide_the_setting_are_not_a_pass(self):  # it exists since 0.108.0, is shown since 0.112.0
+        for agent, gap in (("0.107.2", False), ("0.108.0", True), ("0.111.0", True), ("0.111.0-pre-5-gabc", True),
+                           ("0.112.0", False), ("0.125.0", False)):
+            with self.subTest(agent):
+                led = self.led(FULL, came_and_left, lambda t: t[VERSION].update(useragent=f"/NEO-GO:{agent}/"))
+                self.assertEqual(led.verified(), not gap)
+                self.assertEqual("does not say whether it uses SaveInvocations" in led.checks[-1].detail, gap)
+
+    def test_an_empty_getversion_answer_is_not_a_pass(self):
+        led = self.led(FULL, lambda t: t.update({VERSION: {}}))
+        self.assertFalse(led.verified())
+        self.assertIn("did not name its software", led.checks[-1].detail)
+
+    def test_the_last_line_speaks_only_of_the_assets_listed(self):
+        t = tape(FULL[0])
+        came_and_left(t)  # a complete-looking node: nothing tells that the token is missing
+        with tempfile.TemporaryDirectory() as d:
+            name = os.path.join(d, "tape.json")
+            with open(name, "w", encoding="utf-8") as fh:
+                json.dump(t, fh)
+            code, out, _err = run_cli("export", ME, "--from", FULL[2], "--to", FULL[3], "--replay", name, "-q")
+        self.assertEqual(code, 0)
+        self.assertNotIn("ngasx", out)
+        self.assertIn("closing for every asset listed above", out)
+
     def test_a_check_that_failed_still_fails(self):
         def lose_neo(t):
             for k, v in t.items():

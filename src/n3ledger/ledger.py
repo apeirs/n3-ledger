@@ -41,6 +41,7 @@ class Asset:
     symbol: str
     decimals: int
     nep11: bool = False  # an NFT contract: amounts count tokens (or token fractions), each leg has a token id
+    known: bool = True  # False: the contract gave no usable symbol and decimals, so amounts are in smallest units
 
     def fmt(self, raw: int) -> str:
         return format_amount(raw, self.decimals)
@@ -146,8 +147,8 @@ def _asset_info(rpc: Any, hashes: list[str], nep11: set[str]) -> dict[str, Asset
             sym = stack_value(sym_r["stack"][0]).decode("utf-8", "replace")
             dec = int(stack_value(dec_r["stack"][0]))
         except (TypeError, KeyError, IndexError, ValueError, AttributeError):
-            sym, dec = h[:10], 0
-        out[h] = Asset(h, sym, dec, h in nep11)
+            sym, dec = h[:10], None
+        out[h] = Asset(h, sym, dec or 0, h in nep11, dec is not None)
     return out
 
 
@@ -407,7 +408,10 @@ def reconcile(rpc: Any, led: Ledger, progress: Callable[[str], None] = lambda _m
             led.checks.append(Check(f"balance {asset.symbol}", None, f"not verifiable on this node ({why})"))
             continue
         moved = sum(r.net(a) for r in led.rows)
-        if o + moved == c:
+        if o + moved == c and not asset.known:
+            led.checks.append(Check(f"balance {asset.symbol}", None, "not verifiable on this node (the token gave no "
+                                    "symbol or decimals, so its amounts are in smallest units)"))
+        elif o + moved == c:
             led.checks.append(Check(f"balance {asset.symbol}", True,
                                     f"opening {asset.fmt(o)} {'+' if moved >= 0 else '-'} {asset.fmt(abs(moved))} "
                                     f"= closing {asset.fmt(c)}"))

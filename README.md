@@ -32,8 +32,8 @@ A transfer list is not a ledger. Users who reconcile an N3 account from wallet o
 The chain has the answers, but spread over several RPC calls. The fee a sender pays is burnt in the block's
 `OnPersist` step, so NeoGo's transfer log lists it with the **block** hash, not the transaction's. The GAS
 credited by NEO's reward distribution is a mint inside the same transaction. A vote moves no token at all, so a
-transfer list never shows it. `n3-ledger` puts those pieces back together, and then checks that nothing is missing
-with the account's balances before the first and after the last block.
+transfer list never shows it. `n3-ledger` puts those pieces back together, and then checks the
+result against the account's balances before the first and after the last block.
 
 ## Output (real, mainnet)
 
@@ -55,7 +55,7 @@ n3-ledger NiD9ny9tc3e7BQMtbwexKbGK7caxMQ7v3p  2026-11-24 00:00:00Z .. 2026-11-27
   [ok  ] fees: 1 fee burn(s) matched to 1 own transaction(s), sysfee + netfee exact
   [ok  ] balance NEO: opening 1 + 1436 = closing 1437
   [ok  ] balance GAS: opening 27.33331395 - 0.00606768 = closing 27.32724627
-  balances reconcile: opening + rows = closing for every asset
+  balances reconcile: opening + rows = closing for every asset listed above
 ```
 
 - `0x99e26b5a…`: 1,903 NEO arrived. Receiving NEO paid out 0.00052965 GAS of rewards to this account (a mint in
@@ -172,7 +172,7 @@ n3-ledger NiD9ny9tc3e7BQMtbwexKbGK7caxMQ7v3p  2026-01-01 00:00:00Z .. 2026-12-11
   [ok  ] balance GAS: opening 0 + 27.94856135 = closing 27.94856135
   [ok  ] balance ngasx.com: opening 0 + 330 = closing 330
   [FAIL] compare: 0 transaction(s) of the chain missing from the export, 1 with a different amount, 0 in the export but not in the ledger
-  balances reconcile: opening + rows = closing for every asset
+  balances reconcile: opening + rows = closing for every asset listed above
 error: neon-2026.csv differs from the chain (see above)
 ```
 
@@ -219,7 +219,7 @@ n3-ledger Ndr9zZP9R2bzHN62skQMEpQufLYuGXBucV  2024-10-14 00:00:00Z .. 2024-10-21
   [ok  ] balance GHOST: opening 1772 + 9 = closing 1781
   [ok  ] balance N3: opening 535 - 1 = closing 534
   [ok  ] nft owners: ownerOf after block 6,223,215 for all 34 token id(s) moved: 19 received are held, 11 sent are not, 4 moved more than once: GHOST #4e26 (in, out) not held; GHOST #6126 (in, out) not held; GHOST #ff21 (in, out) not held; N3 #4f20233134323020436f6d706f736162696c697479 (out, in) held
-  balances reconcile: opening + rows = closing for every asset, and every NFT moved is where the rows say
+  balances reconcile: opening + rows = closing for every asset listed above, and every NFT moved is where the rows say
 $ grep 0xd00d31616f nft.csv
 6182232,2024-10-14 06:43:25Z,0xd00d31616f7ef07561d79e2e0428c600e7c912ca6fdd8362f42a13fd1ae657ce,RECEIVED,NM6WK4xbVWGYCjzEUxLmQeJVVoKpzaqBxb,Ndr9zZP9R2bzHN62skQMEpQufLYuGXBucV,1,GHOST,0,NM6WK4xbVWGYCjzEUxLmQeJVVoKpzaqBxb,,a625
 6182232,2024-10-14 06:43:25Z,0xd00d31616f7ef07561d79e2e0428c600e7c912ca6fdd8362f42a13fd1ae657ce,RECEIVED,NM6WK4xbVWGYCjzEUxLmQeJVVoKpzaqBxb,Ndr9zZP9R2bzHN62skQMEpQufLYuGXBucV,1,GHOST,0,NM6WK4xbVWGYCjzEUxLmQeJVVoKpzaqBxb,,a525
@@ -253,16 +253,18 @@ fails even when the count is right.
 - **balance**: for NEO, GAS and every token that moved, `balanceOf` after the block before the range plus the sum
   of all rows must equal `balanceOf` after the last block (`invokefunctionhistoric`). A missing, duplicated or
   altered amount changes that sum and fails this check, unless another error cancels it exactly. A row that
-  changes no balance is not covered by it.
+  changes no balance is not covered by it, and neither is a token that the node's transfer log never mentions: it has
+  no line in the report at all (see [Limits](#limits)). A token that gives no usable symbol or decimals is `[skip]`,
+  because its amounts can only be shown in smallest units.
 
 - **nft owners**: for every token id of an indivisible NFT (0 decimals) that the range moved, including ones that
   moved more than once, `ownerOf` after the last block agrees with its last move: held if in, not held if out.
   Within one block, a token that moved both in and out is taken to have come in first. Divisible NFTs are covered
   by the balance check only.
 
-- **transfer log**: only shown when the node says it runs with `SaveInvocations`, or does not answer `getversion`:
-  its log may miss transfers, so every check that would pass is `[skip]` and the run exits 2 (1 if another
-  check failed), also with `--no-check`.
+- **transfer log**: only shown when the node says it runs with `SaveInvocations`, is NeoGo 0.108 to 0.111 (which has
+  that setting but does not report it), or does not say what it runs: its log may miss transfers, so every check that
+  would pass is `[skip]` and the run exits 2 (1 if another check failed), also with `--no-check`.
 
 - **compare** (with `--compare FILE`): every transaction and token amount of the wallet export (NEP-17 and NEP-11,
   per contract) equals the chain, and so do the token ids and directions of its NEP-11 lines.
@@ -338,6 +340,8 @@ holds the recorded neo-cli answers.
   only, and an upgrade does not fill the old gaps. NeoGo reports the setting since 0.112.0, so a run that read such a
   node's log marks nothing as checked, names a complete node and exits 2 (1 if a check failed as well).
   COZ's `testnet1`, `testnet2` and `mainnet5` ran that way on 2026-12-24, so they are not among the default nodes.
+- A token or NFT collection that is missing from the node's transfer log altogether, for any reason `getversion` does
+  not show, is not noticed: only what the log mentions is checked. Compare the assets listed with what the account holds.
 - NEP-17 tokens and NEP-11 NFTs. NFT token ids are given in hex as the node reports them (a collection's own
   naming, such as an integer id, is not decoded).
 - A vote is recognized when this account sent the transaction. A vote signed by this account inside a

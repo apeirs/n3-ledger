@@ -164,10 +164,20 @@ def log_gaps(version: Any) -> str | None:
     keeps the setting it was created with, so the setting says enough, whatever the version."""
     if not isinstance(version, dict):  # an RpcError, or nothing usable
         return f"did not say how it runs ({version}), so its transfer log may miss transfers"
-    if (version.get("application") or {}).get("saveinvocations"):
+    app = version.get("application") or {}
+    if app.get("saveinvocations"):
         network = (version.get("protocol") or {}).get("network")
         node = {860833102: NETWORKS["mainnet"][0], 894710606: NETWORKS["testnet"][0]}.get(network, "one without that setting")
         return f"runs with SaveInvocations, so its transfer log can miss transfers (nspcc-dev/neo-go#4558); use {node}"
+    agent = version.get("useragent")
+    if "saveinvocations" in app:  # says no
+        return None
+    if not agent:
+        return "did not name its software, so its transfer log may miss transfers"
+    m = re.match(r"/NEO-GO:v?0\.(\d+)\.", str(agent))
+    if m and 108 <= int(m.group(1)) < 112:  # the setting exists since 0.108.0, getversion shows it since 0.112.0
+        return (f"runs {str(agent).strip('/')}, which does not say whether it uses SaveInvocations, so its transfer log may "
+                "miss transfers (nspcc-dev/neo-go#4558); use a node with NeoGo 0.112.0 or later")
     return None
 
 

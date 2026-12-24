@@ -116,6 +116,18 @@ class TamperTests(unittest.TestCase):
         self.assertEqual(checks(led), {"fees": True})
 
 
+class OddTokenTests(unittest.TestCase):
+    def test_amounts_without_decimals_are_not_a_pass(self):
+        for token in ("0x90591dbfddd3c5a8e8fd0b5c8eb4a904e13a4c32", GAS):
+            with self.subTest(token):
+                def edit(t):
+                    t[f'["invokefunction",["{token}","decimals",[]]]'] = {"__error__": "invokefunction: timeout", "code": -32603}
+                led = run(FULL, edit)
+                self.assertEqual([c.name for c in led.checks if c.ok is None], [f"balance {token[:10]}"])
+                self.assertIn("smallest units", str(led.checks))
+                self.assertTrue(led.ok())
+
+
 class HistoryTests(unittest.TestCase):
     """Five months of the same account: 30-day windows, a vote, a manual claim, an airdropped token."""
 

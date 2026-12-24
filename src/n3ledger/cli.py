@@ -211,7 +211,7 @@ def print_ledger(led: Ledger, out: Any = None, cmp: Comparison | None = None) ->
         p(f"  [{mark}] {c.name}: {c.detail}")
     own = [c for c in led.checks if c.name != "compare"]
     if own and all(c.ok for c in own) and any(c.name.startswith("balance") for c in own):
-        p("  balances reconcile: opening + rows = closing for every asset"
+        p("  balances reconcile: opening + rows = closing for every asset listed above"
           + (", and every NFT moved is where the rows say" if any(c.name == "nft owners" for c in own) else ""))
 
 
