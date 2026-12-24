@@ -32,13 +32,14 @@ python3 -m http.server --directory web 8000    # then open http://localhost:8000
 
 - `web/ledger.js` is a port of `ledger.py`. `tests/test_web.py` runs it on every recorded mainnet fixture, clean and
   tampered with, and requires both CSV files and every check to be byte for byte what the Python tool gives.
-- When a check fails, the page says not to use the files, and their names end in `-DOES-NOT-RECONCILE`. When the last
-  day is not over yet, the page says up to which block time the history is complete, and so do the file names.
+- When a check fails, the page says not to use the files, and their names end in `-DOES-NOT-RECONCILE`. When a check
+  could not be made, they end in `-unverified`. When the last day is not over yet, the page says up to which block time
+  the lines go, and so do the file names.
 - A token chooses its own symbol, so symbols are shown as plain text, and one that starts like a spreadsheet formula
   gets a leading apostrophe in the CSV (also in the Python tool).
 - Not in the page: `--json` and `--compare`. A year of a normal account takes about 10 seconds on MainNet. COZ's
-  TestNet nodes need about 12 seconds for each historic balance query (2026-12-23), so TestNet takes up to a
-  minute. For accounts with thousands of transactions use the command line.
+  TestNet nodes need about 12 seconds for each historic balance query (2026-12-23), so TestNet can take
+  more than two minutes. For accounts with thousands of transactions use the command line.
 
 ## Why
 

@@ -2,7 +2,7 @@
 "use strict";
 (() => {
 const L = N3Ledger, $ = (id) => document.getElementById(id), MAX_SHOWN = 500;
-let current = null;
+let current = null, run = 0; // run: counts the runs, so that one can be told that it is no longer wanted
 
 function el(tag, text, cls) {
   const e = document.createElement(tag);
@@ -37,16 +37,16 @@ function show(led) {
   const bad = L.failed(led), good = L.verified(led), v = $("verdict");
   v.className = bad ? "bad" : good ? "ok" : "warn";
   v.textContent = bad ? "This history does not match the chain. Do not use the files; see the failed check below."
-    : good ? (led.unfinished ? `These dates are not over. Complete up to ${L.when(led.lastTime)}` : "Complete") +
-        ": opening balance plus every line equals the closing balance on chain, for every token listed."
-    : led.firstBlock === null ? "There are no blocks in these dates."
-    : "Some balances could not be checked; see below.";
+    : good ? "Checked: opening balance plus every line equals the closing balance on chain, for every token listed."
+    : led.firstBlock === null ? "There are no blocks in these dates: they are still to come, or before the network started. Choose other dates."
+    : "Not everything could be checked; see “not checked” below. If the nodes did not answer, wait a minute and get the history again.";
+  if (led.unfinished) v.textContent += ` These dates are not over: the lines go up to ${L.when(led.lastTime)}.`;
   table($("totals"), ["Token", "Opening", "Received", "Sent", "GAS claimed", "Fees paid", "Closing", "Contract"],
     L.totals(led).map((t) => [token(t.asset.symbol), ...["opening", "received", "sent", "claimed", "fees", "closing"].map((k) =>
       (t[k] === null || t[k] === undefined ? "not known" : (k === "claimed" || k === "fees") && t.asset.hash !== L.GAS ? "" : t.asset.fmt(t[k]))), short(t.asset.hash)]),
     [1, 2, 3, 4, 5, 6]);
   const ev = L.events(led);
-  $("shown").textContent = ev.length === 0 ? "Nothing happened on this account in these dates."
+  $("shown").textContent = led.firstBlock === null ? "" : ev.length === 0 ? "No events were found in these dates."
     : ev.length > MAX_SHOWN ? `The first ${MAX_SHOWN} of ${L.thousands(ev.length)} are shown; the files have all of them.` : "";
   table($("events"), ["Time (UTC)", "Event", "Amount", "Token", "Fee paid (GAS)", "From", "To", "Transaction", "Notes"],
     ev.slice(0, MAX_SHOWN).map((e) => {
@@ -83,23 +83,37 @@ $("save-rows").addEventListener("click", () => save("transactions", L.rowsCsv(cu
 $("form").addEventListener("submit", async (e) => {
   e.preventDefault();
   const from = $("from").value, to = $("to").value, network = $("network").value, status = $("status");
+  const mine = ++run;
   $("result").hidden = true;
   $("run").disabled = true;
   status.className = "";
   try {
     const rpc = new L.Rpc(L.NETWORKS[network]);
-    const led = await L.build(rpc, $("address").value, from, to, (m) => { status.textContent = m + " …"; });
+    const led = await L.build(rpc, $("address").value, from, to, (m) => {
+      if (mine !== run) throw new Error("stopped");
+      status.textContent = m + " …";
+    });
+    if (mine !== run) return;
     current = { led, from, to, network };
     status.textContent = "";
     show(led);
   } catch (exc) {
+    if (mine !== run) return;
     status.className = "bad";
-    status.textContent = `Could not build the history: ${exc.message}`;
-  } finally { $("run").disabled = false; }
+    status.textContent = exc instanceof L.InputError ? `Could not build the history: ${exc.message}. Correct it and press “Get history” again.`
+      : "Could not build the history, so no files were made: the Neo nodes gave no usable answer. Check your internet connection, " +
+        `wait a minute and press “Get history” again. Details: ${exc.message}`;
+  } finally { if (mine === run) $("run").disabled = false; }
 });
 
-// A result belongs to the form it came from: changing the form takes the old one away.
-$("form").addEventListener("input", () => { $("result").hidden = true; });
+// A result belongs to the form it came from: changing the form takes the old one away and stops a run.
+$("form").addEventListener("input", () => {
+  $("result").hidden = true;
+  if (!$("run").disabled) return;
+  run++;
+  $("run").disabled = false;
+  $("status").textContent = "Stopped, because the form was changed. Press “Get history” to start again.";
+});
 
 // A link can fill in the form (?address=N…&from=2026-01-01&to=2026-12-31); it never starts a request by itself.
 const q = new URLSearchParams(location.search);

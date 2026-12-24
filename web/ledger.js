@@ -22,6 +22,7 @@ const NETWORKS = {
 };
 
 class LedgerError extends Error {}
+class InputError extends LedgerError {} // the address or the dates have to be corrected
 class RpcError extends Error {
   constructor(message, code) { super(message); this.code = code === undefined ? null : code; }
 }
@@ -55,17 +56,19 @@ async function toHash(ref) { // N… address or 40 hex digits -> '0x…' (big-en
     let n = 0n;
     for (const ch of ref) {
       const i = B58.indexOf(ch);
-      if (i < 0) throw new LedgerError(`invalid base58 character '${ch}'`);
+      if (i < 0) throw new InputError(`invalid base58 character '${ch}'`);
       n = n * 58n + BigInt(i);
     }
     const raw = unhex(n.toString(16).padStart(50, "0"));
     if (raw.length !== 25 || raw[0] !== 0x35 || hex(await checksum(raw.slice(0, 21))) !== hex(raw.slice(21)))
-      throw new LedgerError(`not a valid Neo N3 address: ${ref}`);
+      throw new InputError(`not a valid Neo N3 address: ${ref}`);
     return "0x" + hex(raw.slice(1, 21).reverse());
   }
   const h = ref.replace(/^0x/i, "");
   if (/^[0-9a-f]{40}$/i.test(h)) return "0x" + h.toLowerCase();
-  throw new LedgerError(`not a script hash or address: ${ref}`);
+  if (ref.startsWith("A") && ref.length === 34)
+    throw new InputError(`${ref} looks like a Neo Legacy address; this reads Neo N3 accounts, whose addresses start with N`);
+  throw new InputError(`not a script hash or address: ${ref}`);
 }
 
 function stackValue(item) {
@@ -94,14 +97,14 @@ function parseDay(s) { // '2026-11-24' (or a full ISO time) -> unix milliseconds
     ms = Date.parse(s + "T00:00:00Z");
     if (!isNaN(ms) && new Date(ms).toISOString().slice(0, 10) !== s) ms = NaN; // 2026-02-30
   } else if (/^\d{4}-\d\d-\d\d[T ]/.test(s)) ms = Date.parse(/(z|[+-]\d\d:\d\d)$/i.test(s) ? s : s + "Z");
-  if (isNaN(ms)) throw new LedgerError(`not a date: '${s}' (use YYYY-MM-DD)`);
+  if (isNaN(ms)) throw new InputError(`not a date: '${s}' (use YYYY-MM-DD)`);
   return ms;
 }
 
 function dayRange(start, end) {
   const lo = parseDay(start);
   const hi = parseDay(end) + (end.trim().length === 10 ? DAY_MS - 1 : 0);
-  if (hi < lo) throw new LedgerError(`the last day ${end} is before the first day ${start}`);
+  if (hi < lo) throw new InputError(`the last day ${end} is before the first day ${start}`);
   return [lo, hi];
 }
 
@@ -614,6 +617,6 @@ function totals(led) { // per asset: opening + received - sent + claimed - fees 
 const failed = (led) => led.checks.some((c) => c.ok === false);
 const verified = (led) => led.checks.every((c) => c.ok === true);
 
-root.N3Ledger = { VERSION, NETWORKS, NEO, GAS, Rpc, RpcError, LedgerError, build, events, totals, eventsCsv, rowsCsv, failed, verified,
+root.N3Ledger = { VERSION, NETWORKS, NEO, GAS, Rpc, RpcError, LedgerError, InputError, build, events, totals, eventsCsv, rowsCsv, failed, verified,
                   when, gas, signed, thousands, toHash, hashToAddress, dayRange, formatAmount };
 })(typeof globalThis !== "undefined" ? globalThis : this);

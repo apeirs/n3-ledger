@@ -16,7 +16,7 @@ from n3ledger import __version__
 from n3ledger.cli import write_csv, write_events_csv
 from n3ledger.codec import to_address, to_hash
 from n3ledger.ledger import GAS, LedgerError, build
-from n3ledger.rpc import NETWORKS, RecordingRpc, ReplayRpc
+from n3ledger.rpc import NETWORKS, RecordingRpc, ReplayRpc, RpcError
 from n3ledger.timefind import parse_day
 
 NODE = shutil.which("node")
@@ -256,6 +256,79 @@ class SameAsPython(unittest.TestCase):
         self.assertEqual(json.loads(res.stdout), [[to_address(h), to_hash(h)] for h in hashes], res.stderr)
 
 
+@unittest.skipUnless(NODE, "needs node to run the browser code")
+class PageRuns(unittest.TestCase):
+    """What the page says and offers, with web/app.js itself running (tests/page_run.js)."""
+
+    def page(self, t, addr, start, end, **options):
+        with tempfile.TemporaryDirectory() as d:
+            name = os.path.join(d, "tape.json")
+            with open(name, "w", encoding="utf-8") as fh:
+                json.dump(t, fh)
+            res = subprocess.run([NODE, os.path.join(HERE, "page_run.js"), name, addr, start, end, json.dumps(options)],
+                                 capture_output=True, text=True, encoding="utf-8", timeout=120)
+        self.assertEqual(res.returncode, 0, res.stderr)
+        out = json.loads(res.stdout)
+        self.assertTrue(out["canRun"])
+        return out
+
+    def test_a_clean_run(self):
+        out = self.page(tape(ACCEPT[0]), *ACCEPT[1:])
+        self.assertEqual((out["status"], out["color"]), ("", "ok"))
+        self.assertEqual(out["files"], [f"n3-ledger-{ME}-2026-11-24-2026-11-27-{k}.csv" for k in ("events", "transactions")])
+        self.assertNotIn("Complete", out["verdict"])  # a token missing from the log and no longer held is not found
+
+    def test_nodes_that_fail_never_give_a_file_that_looks_checked(self):
+        steps = ("getblockcount", "getnep17transfers", "getnep11transfers", "getblock", "getrawtransaction", "getapplicationlog",
+                 "invokefunction", "invokefunctionhistoric", "getnep17balances", "getnep11balances")
+        for fail in ("http", "html", "offline", "odd"):
+            for step in steps:
+                with self.subTest(fail=fail, step=step):
+                    out = self.page(tape(ACCEPT[0]), *ACCEPT[1:], **{"fail": fail, "from": step})
+                    self.assertNotEqual(out["color"], "ok")
+                    for name in out["files"]:
+                        self.assertTrue(name.endswith("-unverified.csv"), name)
+                    self.assertIn("wait a minute", out["verdict"] if out["shown"] else out["status"])  # what to do next
+                    if not out["shown"]:
+                        self.assertIn("no files were made", out["status"])
+
+    def test_bad_input_says_what_to_correct(self):
+        for addr, a, b, why in (("AVVn2ZNRxVbUwGAoSVxMDQDkFdFvhkdWoL", *ACCEPT[2:], "Neo Legacy"), ("hello", *ACCEPT[2:], "hello"),
+                                (ME[:-1] + "q", *ACCEPT[2:], "not a valid"), (ME, "2026-11-27", "2026-11-24", "before the first day")):
+            with self.subTest(addr=addr, a=a):
+                out = self.page(tape(ACCEPT[0]), addr, a, b)
+                self.assertFalse(out["shown"])
+                self.assertIn(why, out["status"])
+                self.assertIn("Correct it", out["status"])
+                self.assertNotIn("connection", out["status"])
+
+    def test_a_form_changed_during_a_run_never_gets_the_old_result(self):
+        out = self.page(tape(ACCEPT[0]), *ACCEPT[1:], change=GHOSTMARKET_CASE[1])
+        self.assertFalse(out["shown"])
+        self.assertIn("changed", out["status"])
+
+    def test_dates_that_are_not_over_are_named_whatever_the_checks_say(self):
+        class NoBalances(QuietChain):
+            def call(self, method, params=()):
+                if method.endswith("balances"):
+                    raise RpcError("Method not found", -32601)
+                return super().call(method, params)
+        for chain, color in ((QuietChain, "ok"), (NoBalances, "warn")):
+            with self.subTest(color):
+                rec = RecordingRpc(chain())
+                build(rec, ME, "2026-12-01", "2026-12-23")
+                out = self.page(rec.tape, ME, "2026-12-01", "2026-12-23")
+                self.assertEqual(out["color"], color)
+                self.assertIn("up to 2026-12-22 13:00:00Z", out["verdict"])
+
+    def test_dates_without_blocks(self):
+        rec = RecordingRpc(QuietChain())
+        build(rec, ME, "2027-02-01", "2027-02-03")
+        out = self.page(rec.tape, ME, "2027-02-01", "2027-02-03")
+        self.assertEqual((out["files"], out["events"]), ([], ""))
+        self.assertIn("Choose other dates", out["verdict"])
+
+
 class Page(unittest.TestCase):
     def test_the_page_uses_only_ids_it_has(self):
         self.assertEqual(set(re.findall(r'\$\("([\w-]+)"\)', read("app.js"))) - set(re.findall(r'id="([\w-]+)"', read("index.html"))), set())
@@ -277,6 +350,10 @@ class Page(unittest.TestCase):
         self.assertEqual(re.findall(r'<link[^>]*href="([^"]*)"', html), ["data:,", "style.css"])
         self.assertNotRegex(html, r"<script(?![^>]*src=)|\son\w+=|<style")
         self.assertNotIn("url(", read("style.css"))
+
+    def test_long_text_wraps_on_a_phone(self):
+        wraps = re.findall(r"([^{}]*)\{[^}]*overflow-wrap: anywhere", read("style.css"))
+        self.assertTrue(any("body" in sel for sel in wraps), wraps)
 
     def test_chain_text_is_never_html(self):
         for name in ("app.js", "ledger.js"):

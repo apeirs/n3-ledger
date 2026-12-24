@@ -72,6 +72,8 @@ def to_hash(ref: str) -> str:
     if len(h) == 40:
         bytes.fromhex(h)
         return "0x" + h.lower()
+    if ref.startswith("A") and len(ref) == 34:
+        raise ValueError(f"{ref} looks like a Neo Legacy address; this reads Neo N3 accounts, whose addresses start with N")
     raise ValueError(f"not a script hash or address: {ref}")
 
 

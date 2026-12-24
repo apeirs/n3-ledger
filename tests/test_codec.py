@@ -18,6 +18,8 @@ class CodecTests(unittest.TestCase):
             to_address("NiD9ny9tc3e7BQMtbwexKbGK7caxMQ7v3q")  # checksum
         with self.assertRaises(ValueError):
             to_address("hello")
+        with self.assertRaisesRegex(ValueError, "Neo Legacy"):
+            to_address("AVVn2ZNRxVbUwGAoSVxMDQDkFdFvhkdWoL")
 
     def test_amounts_are_exact(self):
         self.assertEqual(format_amount(1124309, 8), "0.01124309")
