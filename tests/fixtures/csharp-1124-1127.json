@@ -1192,6 +1192,12 @@
 "sender": "NiD9ny9tc3e7BQMtbwexKbGK7caxMQ7v3p",
 "sysfee": "1079625"
 },
+"[\"getversion\",[]]": {
+"protocol": {
+"network": 860833102
+},
+"useragent": "/Neo:3.11.6/"
+},
 "[\"invokefunction\",[\"0xd2a4cff31913016155e38e474a2c06d08be276cf\",\"decimals\",[]]]": {
 "exception": null,
 "stack": [

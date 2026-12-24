@@ -11,7 +11,7 @@ from typing import Any
 from . import __version__
 from .codec import format_amount
 from .compare import Comparison, compare
-from .ledger import Ledger, LedgerError, Row, build, events
+from .ledger import LOG_CHECK, Check, Ledger, LedgerError, Row, build, events
 from .rpc import RecordingRpc, ReplayRpc, Rpc, RpcError
 from .timefind import when
 
@@ -235,7 +235,10 @@ def cmd_export(args: argparse.Namespace) -> int:
         if args.record and isinstance(rpc, RecordingRpc):
             rpc.save(args.record)
     cmp = None
-    if args.compare:
+    gaps = any(c.name == LOG_CHECK for c in led.checks)
+    if args.compare and gaps:  # a transfer the log misses would look like a mistake in the wallet's export
+        led.checks.append(Check("compare", None, "not done on this node (see transfer log)"))
+    elif args.compare:
         try:
             cmp = compare(led, args.compare)
         except (OSError, ValueError) as exc:
@@ -260,8 +263,9 @@ def cmd_export(args: argparse.Namespace) -> int:
         return EXIT_CHECK_FAILED
     if not led.ok():
         return EXIT_CHECK_FAILED
-    if not args.no_check and not led.verified():
-        _stderr("warning: some balances could not be verified on this node (see [skip] above)")
+    if (gaps or not args.no_check) and not led.verified():
+        _stderr("warning: " + ("this node's transfer log can miss transfers" if gaps else "some balances could not be "
+                 "verified on this node") + " (see [skip] above)")
         return EXIT_ERROR
     return EXIT_OK
 
