@@ -15,16 +15,19 @@ class El {
   replaceChildren(...k) { this.kids = k; }
   addEventListener(type, f) { this.on[type] = f; }
   fire(type) { return this.on[type]({ preventDefault() {} }); }
-  click() { files.push(this.download); }
+  click() { files.push({ name: this.download, blob: saved }); }
   focus() {}
   remove() {}
 }
+let saved = null; // what the page last made a download link for
+URL.createObjectURL = (blob) => { saved = blob; return "blob:"; };
 const files = [], ids = {};
 for (const [, id] of fs.readFileSync(path.join(WEB, "index.html"), "utf8").matchAll(/id="([\w-]+)"/g)) ids[id] = new El();
 ids.network.value = "mainnet";
 ids.result.hidden = true;
 globalThis.document = { getElementById: (id) => ids[id], createElement: () => new El(), body: new El() };
 globalThis.location = { search: "" };
+if (tape['["now",[]]']) Date.now = () => tape['["now",[]]'];
 globalThis.setTimeout = (f) => setImmediate(f); // no waiting between tries
 
 const FAIL = {
@@ -53,8 +56,9 @@ require(path.join(WEB, "app.js"));
 Object.assign(ids.address, { value: address });
 Object.assign(ids.from, { value: from });
 Object.assign(ids.to, { value: to });
-ids.form.fire("submit").then(() => {
+ids.form.fire("submit").then(async () => {
   if (!ids.result.hidden) for (const b of [ids["save-events"], ids["save-rows"]]) if (!b.disabled) b.fire("click");
   console.log(JSON.stringify({ status: ids.status.textContent, shown: !ids.result.hidden, verdict: ids.verdict.textContent,
-                               color: ids.verdict.className, events: ids.shown.textContent, files, canRun: !ids.run.disabled }));
+                               color: ids.verdict.className, events: ids.shown.textContent, files: files.map((f) => f.name),
+                               texts: await Promise.all(files.map((f) => f.blob.text())), checks: ids.checks.kids.map((k) => k.textContent), canRun: !ids.run.disabled }));
 });

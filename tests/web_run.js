@@ -14,6 +14,7 @@ function answer(method, params) {
 }
 const rpc = {
   async call(m, p) { const v = answer(m, p); if (v instanceof L.RpcError) throw v; return v; },
+  nowMs() { return tape['["now",[]]'] ?? null; }, // null: a recording from before 0.4.2 has no clock
   async logVersions() { return [["this node", answer("getversion", [])]]; },
   async batch(reqs) {
     const out = reqs.map(([m, p]) => answer(m, p));

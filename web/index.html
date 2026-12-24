@@ -44,6 +44,10 @@ account paid it, and a check that the lines add up to the balance on chain.</p>
   <div class="scroll"><table id="events"></table></div>
   <h2>Checks</h2>
   <ul id="checks"></ul>
+  <p>These checks start from the node's list of transfers. If the node says that its list can be incomplete, nothing
+  counts as checked. If it leaves transfers out without saying so, this page cannot notice: a token without a line that
+  the account no longer holds today; one that it still holds, but that came and left within these dates and moved again
+  later; or missing transfers of a listed token that cancel out.</p>
 </section>
 
 <footer>

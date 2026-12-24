@@ -1,14 +1,18 @@
 import base64
 import json
+import os
+import tempfile
 import unittest
+from unittest import mock
 
-from helpers import (ACCEPT, BUSY, BUSY_CASE, CLAIM, COMMITTEE_CASE, CSHARP, FULL, ME, PAYOUT, RECEIPT, VOTE,
-                     replay, transfers_key)
+from helpers import (ACCEPT, BUSY, BUSY_CASE, CLAIM, COMMITTEE_CASE, CSHARP, FIX, FULL, ME, PAYOUT, RECEIPT, VOTE,
+                     replay, run_cli, tape, transfers_key)
 
 from n3ledger import ledger as L
 from n3ledger.ledger import GAS, NEO, LedgerError, build
 from n3ledger.codec import to_hash
 from n3ledger.rpc import _key
+from n3ledger.timefind import parse_day
 
 
 def run(case, edit=None, check=True):
@@ -215,6 +219,16 @@ class OddTokenTests(unittest.TestCase):
         raw = base64.b64encode((33_000_000_000).to_bytes(5, "little")).decode()
         self.assertTrue(checks(run(FULL, self.answer({"type": "ByteString", "value": raw})))["balance ngasx.com"])
 
+    def test_amounts_without_decimals_are_not_a_pass(self):
+        for token in (NGASX, GAS):
+            with self.subTest(token):
+                def edit(t):
+                    t[f'["invokefunction",["{token}","decimals",[]]]'] = {"__error__": "invokefunction: timeout", "code": -32603}
+                led = run(FULL, edit)
+                self.assertEqual([c.name for c in led.checks if c.ok is None], [f"balance {token[:10]}"])
+                self.assertIn("smallest units", str(led.checks))
+                self.assertTrue(led.ok())
+
     def test_a_token_that_calls_itself_gas_carries_its_contract(self):
         for name in ("GAS", "gas", " GAS", "G\u200bAS", "G\u0410S", "\uff27\uff21\uff33", "neo", ""):
             with self.subTest(name):
@@ -224,6 +238,49 @@ class OddTokenTests(unittest.TestCase):
                 led = run(FULL, edit)
                 self.assertEqual((led.assets[GAS].symbol, led.assets[NGASX].symbol), ("GAS", f"{name} {NGASX}"))
                 self.assertTrue(led.verified())
+
+
+class UnfinishedRangeTests(unittest.TestCase):
+    """The node's newest block lies before the end of the dates: fine while they last, not once they are over."""
+    END = parse_day("2026-11-28") - 1
+
+    def export(self, now, *extra):
+        t = tape(ACCEPT[0])
+        if now:
+            t['["now",[]]'] = now
+        done = run(ACCEPT)
+        span = (done.first_block, done.first_time, done.last_block, done.last_time, True)
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(L, "block_span", return_value=span):
+            name, js = os.path.join(d, "tape.json"), os.path.join(d, "out.json")
+            with open(name, "w", encoding="utf-8") as fh:
+                json.dump(t, fh)
+            code, out, err = run_cli("export", *ACCEPT[1:2], "--from", ACCEPT[2], "--to", ACCEPT[3], "--replay", name,
+                                     "--json", js, "-q", *extra)
+            with open(js, encoding="utf-8") as fh:
+                return code, out, err, json.load(fh)
+
+    def test_dates_that_are_over_are_not_a_pass(self):
+        code, out, err, js = self.export(self.END + 1)
+        self.assertEqual(code, 2)
+        self.assertIn("[skip] range: these dates are over, but this node's newest block is from 2026-11-27 23:59", out)
+        self.assertNotIn("balances reconcile", out)
+        self.assertNotIn("these dates are not over", out)
+        self.assertIn("has not all blocks of these dates", err)
+        self.assertTrue(js["range_is_over"])
+        self.assertEqual(self.export(self.END + 1, "--no-check")[0], 2)
+
+    def test_a_wallet_export_is_not_blamed_for_blocks_the_node_lacks(self):
+        code, out, _err, _js = self.export(self.END + 1, "--compare", os.path.join(FIX, "neon-1124-1127.csv"))
+        self.assertEqual(code, 2)
+        self.assertIn("[skip] compare: not done on this node (see range)", out)
+
+    def test_dates_that_last_are_marked_and_pass(self):
+        for now in (self.END, None):  # None: a recording from before 0.4.2 has no clock
+            with self.subTest(now):
+                code, out, _err, js = self.export(now)
+                self.assertEqual(code, 0)
+                self.assertIn("these dates are not over: complete up to 2026-11-27 23:59", out)
+                self.assertFalse(js["range_is_over"])
 
 
 class HistoryTests(unittest.TestCase):

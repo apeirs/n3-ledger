@@ -11,7 +11,7 @@ from typing import Any
 from . import __version__
 from .codec import format_amount
 from .compare import Comparison, compare
-from .ledger import LOG_CHECK, Check, Ledger, LedgerError, Row, build, events
+from .ledger import LOG_CHECK, RANGE_CHECK, Check, Ledger, LedgerError, Row, build, events
 from .rpc import RecordingRpc, ReplayRpc, Rpc, RpcError
 from .timefind import when
 
@@ -220,7 +220,7 @@ def print_ledger(led: Ledger, out: Any = None, cmp: Comparison | None = None) ->
         p(f"  [{mark}] {c.name}: {c.detail}")
     own = [c for c in led.checks if c.name != "compare"]
     if own and all(c.ok for c in own) and any(c.name.startswith("balance") for c in own):
-        p("  balances reconcile: opening + rows = closing for every asset"
+        p("  balances reconcile: opening + rows = closing for every asset listed above"
           + (", and every NFT moved is where the rows say" if any(c.name == "nft owners" for c in own) else ""))
 
 
@@ -244,9 +244,9 @@ def cmd_export(args: argparse.Namespace) -> int:
         if args.record and isinstance(rpc, RecordingRpc):
             rpc.save(args.record)
     cmp = None
-    gaps = any(c.name == LOG_CHECK for c in led.checks)
-    if args.compare and gaps:  # a transfer the log misses would look like a mistake in the wallet's export
-        led.checks.append(Check("compare", None, "not done on this node (see transfer log)"))
+    gaps = [c.name for c in led.checks if c.name in (LOG_CHECK, RANGE_CHECK)]
+    if args.compare and gaps:  # a transfer this node misses would look like a mistake in the wallet's export
+        led.checks.append(Check("compare", None, f"not done on this node (see {gaps[-1]})"))
     elif args.compare:
         try:
             cmp = compare(led, args.compare)
@@ -273,8 +273,9 @@ def cmd_export(args: argparse.Namespace) -> int:
     if not led.ok():
         return EXIT_CHECK_FAILED
     if (gaps or not args.no_check) and not led.verified():
-        _stderr("warning: " + ("this node's transfer log can miss transfers" if gaps else "some balances could not be "
-                 "verified on this node") + " (see [skip] above)")
+        _stderr("warning: " + ("this node's transfer log can miss transfers" if LOG_CHECK in gaps
+                               else "this node has not all blocks of these dates" if gaps
+                               else "some balances could not be verified on this node") + " (see [skip] above)")
         return EXIT_ERROR
     return EXIT_OK
 

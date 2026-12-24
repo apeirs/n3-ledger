@@ -37,8 +37,10 @@ function show(led) {
   const bad = L.failed(led), good = L.verified(led), v = $("verdict");
   v.className = bad ? "bad" : good ? "ok" : "warn";
   v.textContent = bad ? "This history does not match the chain. Do not use the files; see the failed check below."
-    : good ? "Checked: opening balance plus every line equals the closing balance on chain, for every token listed."
-    : led.firstBlock === null ? "There are no blocks in these dates: they are still to come, or before the network started. Choose other dates."
+    : good ? "Checked: opening balance plus every line equals the closing balance on chain, for every token listed. " +
+        "A token that the node left out may not be noticed; see Checks below."
+    : led.firstBlock === null ? "The node has no blocks in these dates: they are still to come, or before the network started, or the node is behind. " +
+        "Choose other dates, or try again later."
     : "Not everything could be checked; see “not checked” below. If the nodes did not answer, wait a minute and get the history again.";
   if (led.unfinished) v.textContent += ` These dates are not over: the lines go up to ${L.when(led.lastTime)}.`;
   table($("totals"), ["Token", "Opening", "Received", "Sent", "GAS claimed", "Fees paid", "Closing", "Contract"],

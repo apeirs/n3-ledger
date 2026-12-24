@@ -26,11 +26,14 @@ def parse_day(s: str) -> int:
 
 
 def day_range(start: str, end: str) -> tuple[int, int]:
-    """Inclusive UTC days -> [first ms, last ms]. A bare date for `end` covers that whole day."""
+    """Inclusive UTC days -> [first ms, last ms]. A bare date for `end` covers that whole day, a time
+    without fractions that whole second: block times have milliseconds, which the output leaves out."""
     lo = parse_day(start)
     hi = parse_day(end)
     if len(end.strip()) == 10:  # YYYY-MM-DD: through the end of that day
         hi += DAY_MS - 1
+    elif hi % 1000 == 0 and "." not in end:
+        hi += 999
     if hi < lo:
         raise ValueError(f"--to {end} is before --from {start}")
     return lo, hi

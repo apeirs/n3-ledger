@@ -31,6 +31,7 @@ NOBODY = to_address("0x" + b"n3-ledger no account".hex())  # a contract that giv
 WINDOW_DAYS = 30
 
 LOG_CHECK = "transfer log"  # only there when a node's log cannot be trusted
+RANGE_CHECK = "range"  # only there when the node has no block in the range, or not all of them yet
 
 KINDS = ("transfer", "claim", "vote", "fee-only", "other")
 
@@ -99,7 +100,7 @@ class Ledger:
     closing: dict[str, int | None] = field(default_factory=dict)
     checks: list[Check] = field(default_factory=list)
     entries: int = 0  # raw transfer-log entries read
-    unfinished: bool = False  # the range reaches past the newest block, so more may still happen in it
+    unfinished: bool = False  # the range ends in the future, so more may still happen in it
 
     def ok(self) -> bool:
         return all(c.ok is not False for c in self.checks)
@@ -214,11 +215,16 @@ def build(rpc: Any, ref: str, start: str, end: str, check: bool = True,
     led = Ledger(address, lo_ms, hi_ms)
     me_b64 = b64e(address_to_le(address))
 
+    now = rpc.now_ms()  # before the newest block is asked for: that block may be older than the end, not the node late
     span = block_span(rpc, lo_ms, hi_ms)
     if span is None:
-        led.checks.append(Check("range", None, "no blocks in this date range"))
+        led.checks.append(Check(RANGE_CHECK, None, "no blocks in this date range"))
         return led
     led.first_block, led.first_time, led.last_block, led.last_time, led.unfinished = span
+    if led.unfinished and now is not None and now > hi_ms:  # the dates are over, but this node has not got there yet
+        led.unfinished = False
+        led.checks.append(Check(RANGE_CHECK, None, f"these dates are over, but this node's newest block is from "
+                                f"{when(led.last_time)}: anything later is missing; try again or use another node"))
     progress(f"blocks {led.first_block:,}..{led.last_block:,} ({when(led.first_time)} .. {when(led.last_time)})")
 
     entries = fetch_transfers(rpc, address, led.first_time, led.last_time, progress)
@@ -458,7 +464,8 @@ def check_log(rpc: Any, led: Ledger) -> None:
 
 def check_other_tokens(rpc: Any, led: Ledger, progress: Callable[[str], None] = lambda _m: None) -> None:
     """A token the transfer log never mentions has no row and so no balance check. The node's balance list names every
-    token the account holds today and the block it last moved in: none of the others may have moved in the range."""
+    token the account holds today and the block it last moved in: none of the others may have moved in the range. A
+    token the account no longer holds, or that came and left within the range and moved again later, is not found."""
     name = "other tokens"
     moved: dict[str, int] = {}  # contract -> block of its last transfer for this account, 0 = the node knows of none
     nfts = 0
@@ -499,7 +506,7 @@ def check_other_tokens(rpc: Any, led: Ledger, progress: Callable[[str], None] = 
     elif unknown:
         led.checks.append(Check(name, None, f"not verifiable on this node ({unknown[0]})"))
     else:
-        led.checks.append(Check(name, True, f"{len(others) - len(silent)} more held today, none moved in these dates" + (
+        led.checks.append(Check(name, True, f"{len(others) - len(silent)} more held today, none found to have moved in these dates" + (
             f"; ignored {len(silent)} that claim a balance even for an account nobody has, as fake tokens do: "
             + ", ".join(silent) if silent else "")))
 

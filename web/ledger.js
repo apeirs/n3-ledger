@@ -104,7 +104,9 @@ function parseDay(s) { // '2026-11-24' (or a full ISO time) -> unix milliseconds
 
 function dayRange(start, end) {
   const lo = parseDay(start);
-  const hi = parseDay(end) + (end.trim().length === 10 ? DAY_MS - 1 : 0);
+  let hi = parseDay(end);
+  if (end.trim().length === 10) hi += DAY_MS - 1; // YYYY-MM-DD: through the end of that day
+  else if (hi % 1000 === 0 && !end.includes(".")) hi += 999; // that whole second: block times have milliseconds
   if (hi < lo) throw new InputError(`the last day ${end} is before the first day ${start}`);
   return [lo, hi];
 }
@@ -190,6 +192,8 @@ class Rpc {
     return out.result;
   }
 
+  nowMs() { return Date.now(); } // to tell dates that are over from dates that are not
+
   async logVersions() { // [URL, getversion answer or RpcError] of every node whose transfer log was read, asked directly
     return Promise.all([...this.logUrls].sort(cmp).map(async (url) => {
       try { return [url, await new Rpc([url], this).call("getversion", [])]; }
@@ -216,10 +220,20 @@ class Rpc {
 }
 
 function logGaps(version) { // why a node's transfer log cannot be trusted, or null; the reasons are in rpc.py
-  if (version instanceof RpcError || !version) return `did not say how it runs (${version ? version.message : "None"}), so its transfer log may miss transfers`;
-  if (!version.application?.saveinvocations) return null;
-  const node = { 860833102: NETWORKS.mainnet[0], 894710606: NETWORKS.testnet[0] }[version.protocol?.network] ?? "one without that setting";
-  return `runs with SaveInvocations, so its transfer log can miss transfers (nspcc-dev/neo-go#4558); use ${node}`;
+  if (version instanceof RpcError || !version || typeof version !== "object" || Array.isArray(version))
+    return `did not say how it runs (${version instanceof RpcError ? version.message : Array.isArray(version) ? JSON.stringify(version) : version ?? "None"}), so its transfer log may miss transfers`;
+  const app = version.application || {}, agent = version.useragent;
+  if (app.saveinvocations) {
+    const node = { 860833102: NETWORKS.mainnet[0], 894710606: NETWORKS.testnet[0] }[version.protocol?.network] ?? "one without that setting";
+    return `runs with SaveInvocations, so its transfer log can miss transfers (nspcc-dev/neo-go#4558); use ${node}`;
+  }
+  if ("saveinvocations" in app) return null; // says no
+  if (!agent) return "did not name its software, so its transfer log may miss transfers";
+  const m = /^\/NEO-GO:v?0\.(\d+)\./.exec(String(agent));
+  if (m && m[1] >= 108 && m[1] < 112) // the setting exists since 0.108.0, getversion shows it since 0.112.0
+    return `runs ${String(agent).replace(/^\/+|\/+$/g, "")}, which does not say whether it uses SaveInvocations, so its transfer log may ` +
+      "miss transfers (nspcc-dev/neo-go#4558); use a node with NeoGo 0.112.0 or later";
+  return null;
 }
 
 async function strictBatch(rpc, method, params) {
@@ -293,11 +307,17 @@ async function build(rpc, ref, start, end, progress = () => {}) {
   const meB64 = b64e(unhex(myHash.slice(2)).reverse());
 
   progress("finding the first and last block of these dates");
+  const now = rpc.nowMs(); // before the newest block is asked for: that block may be older than the end, not the node late
   const span = await blockSpan(rpc, loMs, hiMs);
   if (span === null) { check("range", null, "no blocks in this date range"); return led; }
   let firstTime, lastTime;
-  [led.firstBlock, firstTime, led.lastBlock, lastTime, led.unfinished] = span; // unfinished: reaches past the newest block
+  [led.firstBlock, firstTime, led.lastBlock, lastTime, led.unfinished] = span; // unfinished: the range ends in the future
   led.lastTime = lastTime;
+  if (led.unfinished && now !== null && now > hiMs) { // the dates are over, but this node has not got there yet
+    led.unfinished = false;
+    check("range", null, `these dates are over, but this node's newest block is from ${when(lastTime)}: anything later is ` +
+      "missing; try again or use another node");
+  }
 
   const entries = await fetchTransfers(rpc, address, firstTime, lastTime, progress, "getnep17transfers");
   const nfts = await fetchTransfers(rpc, address, firstTime, lastTime, progress, "getnep11transfers");
@@ -514,7 +534,7 @@ async function checkOtherTokens(rpc, led, myHash, check, progress) { // tokens h
   if (nfts >= NFT_LIST_MAX) unknown.push(`it lists ${nfts} NFTs and NeoGo stops at ${NFT_LIST_MAX}, so there may be more`);
   if (lost.length) check(name, false, "the transfer log has no entry for " + lost.join("; "));
   else if (unknown.length) check(name, null, `not verifiable on this node (${unknown[0]})`);
-  else check(name, true, `${others.length - silent.length} more held today, none moved in these dates` + (silent.length
+  else check(name, true, `${others.length - silent.length} more held today, none found to have moved in these dates` + (silent.length
     ? `; ignored ${silent.length} that claim a balance even for an account nobody has, as fake tokens do: ${silent.join(", ")}` : ""));
 }
 

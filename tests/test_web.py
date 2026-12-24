@@ -9,7 +9,7 @@ import subprocess
 import tempfile
 import unittest
 
-from test_log_gaps import came_and_left, saves_invocations
+from test_log_gaps import NGASX, VERSION, came_and_left, saves_invocations
 
 from helpers import (ACCEPT, BUSY_CASE, COMMITTEE_CASE, CSHARP, FULL, GHOSTMARKET_CASE, HERE, ME, PAYOUT, tape,
                      transfers_key)
@@ -18,8 +18,8 @@ from n3ledger import __version__
 from n3ledger.cli import write_csv, write_events_csv
 from n3ledger.codec import to_address, to_hash
 from n3ledger.ledger import GAS, LedgerError, build
-from n3ledger.rpc import NETWORKS, RecordingRpc, ReplayRpc, RpcError
-from n3ledger.timefind import parse_day
+from n3ledger.rpc import NETWORKS, RecordingRpc, ReplayRpc, RpcError, log_gaps
+from n3ledger.timefind import day_range, parse_day
 
 NODE = shutil.which("node")
 WEB = os.path.join(HERE, "..", "web")
@@ -36,6 +36,10 @@ class QuietChain:
     """An hourly chain whose newest block is from 2026-12-22 13:00Z, and an account nothing ever happened on."""
     lanes = 1
     start = parse_day("2026-11-01")
+    now = parse_day("2026-12-22T13:00:10Z")
+
+    def now_ms(self):
+        return self.now
 
     def call(self, method, params=()):
         if method == "getblockcount":
@@ -113,7 +117,37 @@ class SameAsPython(unittest.TestCase):
                     t['["getversion",[]]'] = version
                 js = self.same(t, *FULL[1:])
                 self.assertEqual((js["verified"], js["failed"]), (False, False))
-                self.assertNotIn("none moved", str(js["checks"]))
+                self.assertNotIn("none found to have moved", str(js["checks"]))
+
+    def test_what_getversion_can_say(self):
+        for agent in (None, "", "/NEO-GO:0.107.2/", "/NEO-GO:0.108.0/", "/NEO-GO:v0.111.0/", "/NEO-GO:0.111.0-pre-5-gabc/",
+                      "/NEO-GO:0.112.0/", "/NEO-GO:0.125.0/", "/Neo:3.11.6/"):
+            for app in (None, {}, {"saveinvocations": False}, {"saveinvocations": True}):
+                with self.subTest(agent=agent, app=app):
+                    t = tape(ACCEPT[0])
+                    t[VERSION] = {"useragent": agent, "application": app, "protocol": {"network": 860833102}}
+                    self.assertEqual(self.same(t, *ACCEPT[1:])["verified"], log_gaps(t[VERSION]) is None)
+        for version in ({}, [], "x"):
+            with self.subTest(version):
+                self.assertFalse(self.same(dict(tape(ACCEPT[0]), **{VERSION: version}), *ACCEPT[1:])["verified"])
+
+    def test_a_node_that_is_behind_never_verifies(self):
+        end = parse_day("2026-12-24") - 1
+        for now, over in ((end, False), (end + 1, True)):
+            with self.subTest(over=over):
+                chain = QuietChain()
+                chain.now = now
+                rec = RecordingRpc(chain)
+                build(rec, ME, "2026-12-01", "2026-12-23")
+                js = self.same(rec.tape, ME, "2026-12-01", "2026-12-23")
+                self.assertEqual((js["verified"], js["unfinished"]), (not over, not over))
+                self.assertEqual("newest block is from 2026-12-22 13:00:00Z" in str(js["checks"]), over)
+
+    def test_the_end_of_the_dates(self):
+        ends = ["2026-12-01", "2026-12-01T15:26:17Z", "2026-12-01T15:26:17.000Z", "2026-12-01T15:26:17.5Z", "2026-12-01T15:26Z"]
+        code = "require(process.argv[1]);console.log(JSON.stringify(JSON.parse(process.argv[2]).map((e)=>N3Ledger.dayRange('2026-12-01',e))))"
+        res = subprocess.run([NODE, "-e", code, os.path.join(WEB, "ledger.js"), json.dumps(ends)], capture_output=True, text=True, timeout=60)
+        self.assertEqual(json.loads(res.stdout), [list(day_range("2026-12-01", e)) for e in ends], res.stderr)
 
     def test_a_lost_nft_collection_never_verifies(self):
         t = tape(GHOSTMARKET_CASE[0])
@@ -304,6 +338,75 @@ class PageRuns(unittest.TestCase):
         out = self.page(t, *ACCEPT[1:])
         self.assertEqual(out["color"], "warn")
         self.assertEqual([n.endswith("-unverified.csv") for n in out["files"]], [True, True])
+
+    def test_the_page_saves_what_the_command_line_writes(self):
+        for name, addr, start, end in CASES:
+            with self.subTest(name):
+                out = self.page(tape(name), addr, start, end)
+                led = build(ReplayRpc(tape(name)), addr, start, end)
+                with tempfile.TemporaryDirectory() as d:
+                    want = []
+                    for write in (write_events_csv, write_csv):
+                        write(led, os.path.join(d, "x.csv"))
+                        with open(os.path.join(d, "x.csv"), encoding="utf-8", newline="") as fh:
+                            want.append(fh.read())
+                self.assertEqual(out["texts"], want)
+                word = {True: "ok", False: "FAILED", None: "not checked"}
+                self.assertEqual(out["checks"], [f"{word[c.ok]} {c.name}: {c.detail}" for c in led.checks])
+                self.assertEqual(out["color"], "bad" if not led.ok() else "ok" if led.verified() else "warn")
+
+    def lossy(self, case, lose, color, *edits):
+        """A node that leaves out the transfers `lose` picks, and does not say so."""
+        t = tape(case[0])
+        lost = 0
+        for k, v in t.items():
+            if k.startswith(('["getnep17transfers"', '["getnep11transfers"')):
+                for side in ("sent", "received"):
+                    keep = [e for e in v[side] if not lose(e)]
+                    lost += len(v[side]) - len(keep)
+                    v[side] = keep
+        self.assertGreater(lost, 0)
+        for e in edits:
+            e(t)
+        out = self.page(t, *case[1:])
+        self.assertEqual(out["color"], color, out["checks"])
+        mark = {"bad": "-DOES-NOT-RECONCILE.csv", "warn": "-unverified.csv"}
+        if color in mark:
+            self.assertEqual([n.endswith(mark[color]) for n in out["files"]], [True, True])
+        return out
+
+    def test_missing_transfers_that_the_page_notices(self):
+        self.lossy(ACCEPT, lambda e: e["amount"] == "1903", "bad")  # one transfer of a token with other lines
+        self.lossy(FULL, lambda e: e["assethash"] == NGASX, "bad")  # every transfer of a token still held
+        self.lossy(GHOSTMARKET_CASE, lambda e: e["assethash"].startswith("0x577a51f7"), "warn")  # more NFTs than the node lists
+
+    def test_missing_transfers_on_a_node_that_says_so(self):
+        for version in ({"application": {"saveinvocations": True}}, {"useragent": "/NEO-GO:0.111.0/"}, {}):
+            with self.subTest(version):
+                out = self.lossy(FULL, lambda e: e["assethash"] == NGASX, "warn", came_and_left,
+                                 lambda t: t.update({VERSION: version}))
+                self.assertEqual([c for c in out["checks"] if c.startswith("ok")], [])
+
+    def test_missing_transfers_that_nothing_shows_are_not_ruled_out(self):
+        """A token that is no longer held, left out by a node that does not say so: no answer of the node shows it, so
+        the page must not say that everything was checked, and must say what it cannot notice."""
+        out = self.lossy(FULL, lambda e: e["assethash"] == NGASX, "ok", came_and_left)
+        self.assertIn("for every token listed. A token that the node left out may not be noticed; see Checks below", out["verdict"])
+        self.assertNotRegex(out["verdict"], r"(?i)everything|all checked|complete")
+        note = " ".join(read("index.html").split('<ul id="checks"></ul>')[1].split("</section>")[0].split())
+        for said in ("without saying so, this page cannot notice", "the account no longer holds today",
+                     "came and left within these dates and moved again later", "transfers of a listed token that cancel out"):
+            self.assertIn(said, note)
+
+    def test_a_node_that_is_behind(self):
+        chain = QuietChain()
+        chain.now = parse_day("2026-12-24")
+        rec = RecordingRpc(chain)
+        build(rec, ME, "2026-12-01", "2026-12-23")
+        out = self.page(rec.tape, ME, "2026-12-01", "2026-12-23")
+        self.assertEqual(out["color"], "warn")
+        self.assertEqual([n.endswith("-2026-12-23-events-unverified.csv") for n in out["files"]], [True, False])
+        self.assertIn("anything later is missing", str(out["checks"]))
 
     def test_nodes_that_fail_never_give_a_file_that_looks_checked(self):
         steps = ("getblockcount", "getnep17transfers", "getnep11transfers", "getblock", "getrawtransaction", "getapplicationlog",

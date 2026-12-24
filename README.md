@@ -4,8 +4,9 @@ One Neo N3 account's token history (NEP-17 tokens and NEP-11 NFTs) for a date ra
 moved, which NFT token ids, how much GAS was claimed, the fee this account actually paid and who paid it, and which
 rows were votes or claims. Then it checks the result against the chain: opening balance + every row = closing
 balance, per asset, and every NFT token id that moved in the range is owned at the end if its last move was in,
-and not owned if it was out, or the run fails with exit code 1. It needs a NeoGo node (the default public
-nodes are); see
+and not owned if it was out, or the run fails with exit code 1. It also fails when the account holds a token today that
+moved in the range but is missing from the node's transfer log; a missing token that is no longer held is not noticed
+([Limits](#limits)). It needs a NeoGo node (the default public nodes are); see
 [Requirements and limitations](#requirements-and-limitations).
 
 ```
@@ -35,6 +36,12 @@ python3 -m http.server --directory web 8000    # then open http://localhost:8000
 - When a check fails, the page says not to use the files, and their names end in `-DOES-NOT-RECONCILE`. When a check
   could not be made, they end in `-unverified`. When the last day is not over yet, the page says up to which block time
   the lines go, and so do the file names.
+- The page has the same blind spots as the command line. When a node says that its transfer log can miss transfers, or
+  is a version that hides this, nothing counts as checked. When a node leaves transfers out without saying so, the page
+  notices if a listed token no longer adds up, or if a token without a line is still held and either moved last in these
+  dates or has another balance after them than before. It does not notice a token without a line that the account no
+  longer holds, or one that it still holds but that came and left within the dates and moved again later, or missing
+  transfers of a listed token that cancel out. The page says so beside its checks.
 - A token chooses its own symbol, so symbols are shown as plain text, and one that starts like a spreadsheet formula
   gets a leading apostrophe in the CSV (also in the Python tool).
 - Not in the page: `--json` and `--compare`. A year of a normal account takes about 10 seconds on MainNet. For accounts
@@ -54,8 +61,8 @@ A transfer list is not a ledger. Users who reconcile an N3 account from wallet o
 The chain has the answers, but spread over several RPC calls. The fee a sender pays is burnt in the block's
 `OnPersist` step, so NeoGo's transfer log lists it with the **block** hash, not the transaction's. The GAS
 credited by NEO's reward distribution is a mint inside the same transaction. A vote moves no token at all, so a
-transfer list never shows it. `n3-ledger` puts those pieces back together, and then checks that nothing is missing
-with the account's balances before the first and after the last block.
+transfer list never shows it. `n3-ledger` puts those pieces back together, and then checks the
+result against the account's balances before the first and after the last block.
 
 ## Output (real, mainnet)
 
@@ -77,8 +84,8 @@ n3-ledger NiD9ny9tc3e7BQMtbwexKbGK7caxMQ7v3p  2026-11-24 00:00:00Z .. 2026-11-27
   [ok  ] fees: 1 fee burn(s) matched to 1 own transaction(s), sysfee + netfee exact
   [ok  ] balance NEO: opening 1 + 1436 = closing 1437
   [ok  ] balance GAS: opening 27.33331395 - 0.00606768 = closing 27.32724627
-  [ok  ] other tokens: 1 more held today, none moved in these dates; ignored 2 that claim a balance even for an account nobody has, as fake tokens do: 0x53186ae99546421509079d44a5383ed26e3bca44, 0xb249c1c038545a9e9d223f54accd85e457e4909e
-  balances reconcile: opening + rows = closing for every asset
+  [ok  ] other tokens: 1 more held today, none found to have moved in these dates; ignored 2 that claim a balance even for an account nobody has, as fake tokens do: 0x53186ae99546421509079d44a5383ed26e3bca44, 0xb249c1c038545a9e9d223f54accd85e457e4909e
+  balances reconcile: opening + rows = closing for every asset listed above
 ```
 
 - `0x99e26b5a…`: 1,903 NEO arrived. Receiving NEO paid out 0.00052965 GAS of rewards to this account (a mint in
@@ -99,7 +106,7 @@ Claims and votes, from the same account in July:
   [ok  ] fees: 3 fee burn(s) matched to 3 own transaction(s), sysfee + netfee exact
   [ok  ] balance NEO: opening 1502 - 431 = closing 1071
   [ok  ] balance GAS: opening 1.04394716 + 0.77978642 = closing 1.82373358
-  [ok  ] other tokens: 1 more held today, none moved in these dates; ignored 2 that claim a balance even for an account nobody has, as fake tokens do: 0x53186ae99546421509079d44a5383ed26e3bca44, 0xb249c1c038545a9e9d223f54accd85e457e4909e
+  [ok  ] other tokens: 2 more held today, none found to have moved in these dates; ignored 1 that claim a balance even for an account nobody has, as fake tokens do: 0xb249c1c038545a9e9d223f54accd85e457e4909e
 ```
 
 The vote moved no token, so a transfer list cannot show it. `n3-ledger` finds it through its fee burn and names
@@ -195,9 +202,9 @@ n3-ledger NiD9ny9tc3e7BQMtbwexKbGK7caxMQ7v3p  2026-01-01 00:00:00Z .. 2026-12-11
   [ok  ] balance NEO: opening 0 + 947 = closing 947
   [ok  ] balance GAS: opening 0 + 27.94856135 = closing 27.94856135
   [ok  ] balance ngasx.com: opening 0 + 330 = closing 330
-  [ok  ] other tokens: 0 more held today, none moved in these dates; ignored 2 that claim a balance even for an account nobody has, as fake tokens do: 0x53186ae99546421509079d44a5383ed26e3bca44, 0xb249c1c038545a9e9d223f54accd85e457e4909e
+  [ok  ] other tokens: 0 more held today, none found to have moved in these dates; ignored 2 that claim a balance even for an account nobody has, as fake tokens do: 0x53186ae99546421509079d44a5383ed26e3bca44, 0xb249c1c038545a9e9d223f54accd85e457e4909e
   [FAIL] compare: 0 transaction(s) of the chain missing from the export, 1 with a different amount, 0 in the export but not in the ledger
-  balances reconcile: opening + rows = closing for every asset
+  balances reconcile: opening + rows = closing for every asset listed above
 error: neon-2026.csv differs from the chain (see above)
 ```
 
@@ -279,35 +286,43 @@ fails even when the count is right.
 - **balance**: for NEO, GAS and every token that moved, `balanceOf` after the block before the range plus the sum
   of all rows must equal `balanceOf` after the last block (`invokefunctionhistoric`). A missing, duplicated or
   altered amount changes that sum and fails this check, unless another error cancels it exactly. A row that
-  changes no balance is not covered by it.
+  changes no balance is not covered by it, and neither is a token that the node's transfer log never mentions (see the
+  next check). A token that gives no usable symbol or decimals is `[skip]`, because its amounts can only be shown in
+  smallest units.
 
-- **other tokens**: a token that the transfer log leaves out altogether has no row to check. So for every other token
-  the node lists as held by this account today, the node's block of its last transfer must not lie in the range; if
-  that block is later, `balanceOf` before and after the range must be the same. A token that is missing from the log
-  and no longer held today is not found this way. For a token whose last transfer the node does not know (block 0),
-  `balanceOf` is also asked for an address nobody has: a contract that claims a balance there too invents them (two
-  on mainnet call themselves GAS) and is named and ignored; any other is compared before and after the range. NeoGo
-  lists at most 100 NFTs per account, so for an account with that many this check is `[skip]` and the run exits 2.
+- **other tokens**: a token or NFT collection that the transfer log leaves out altogether has no row to check. So the
+  node is asked what this account holds today (`getnep17balances`, `getnep11balances`). For every token there without
+  a row, the block of its last transfer must not lie in the range; if that block is later, `balanceOf` before and
+  after the range must be the same. Otherwise the check fails and names the contract. For a token whose last transfer
+  the node does not know (block 0), `balanceOf` is also asked for an address nobody has: a contract that claims a
+  balance there too invents them (two on mainnet call themselves GAS) and is named and ignored; any other is compared
+  before and after the range. NeoGo lists at most 100 NFTs per account, so for an account with that many this check is
+  `[skip]` and the run exits 2. What it cannot see is under [Limits](#limits).
 
 - **nft owners**: for every token id of an indivisible NFT (0 decimals) that the range moved, including ones that
   moved more than once, `ownerOf` after the last block agrees with its last move: held if in, not held if out.
   Within one block, a token that moved both in and out is taken to have come in first. Divisible NFTs are covered
   by the balance check only.
 
-- **transfer log**: only shown when the node says it runs with `SaveInvocations`, or does not answer `getversion`:
-  its log may miss transfers, so every check that would pass is `[skip]` and the run exits 2 (1 if another
-  check failed), also with `--no-check`.
+- **transfer log**: only shown when the node says it runs with `SaveInvocations`, is NeoGo 0.108 to 0.111 (which has
+  that setting but does not report it), or does not say what it runs: its log may miss transfers, so every check that
+  would pass is `[skip]` and the run exits 2 (1 if another check failed), also with `--no-check`.
+
+- **range**: only shown when the node has no block in the range, or when the range is over by this computer's clock and
+  the node's newest block is older than its end: later transfers are missing, so this is `[skip]` and the run exits 2,
+  also with `--no-check`.
 
 - **compare** (with `--compare FILE`): every transaction and token amount of the wallet export (NEP-17 and NEP-11,
-  per contract) equals the chain, and so do the token ids and directions of its NEP-11 lines.
+  per contract) equals the chain, and so do the token ids and directions of its NEP-11 lines. Not done after a
+  `[skip]` of **transfer log** or **range**.
 
 Exit code 0: everything checked and reconciled. 1: a check failed; do not use the export as it is.
 2: an error, or some balances could not be checked on this node (the report says which; `--no-check` skips it).
 
 ## How it works
 
-1. Find the first and last block of the date range (UTC; `--to` includes that whole day) by a batched search over
-   block headers.
+1. Find the first and last block of the date range (UTC; `--to` includes that whole day, or that whole second if it
+   has a time) by a batched search over block headers.
 2. Read `getnep17transfers` and `getnep11transfers` in windows of at most 30 days and pages of 1,000 entries, the most the node returns
    at once. A node that ignores the page parameter is refused rather than silently truncated.
 3. Entries whose "txhash" is the block hash are block-level: GAS burns are this account's fees, mints are block
@@ -324,7 +339,8 @@ Exit code 0: everything checked and reconciled. 1: a check failed; do not use th
 ```
 n3-ledger export ADDRESS --from YYYY-MM-DD --to YYYY-MM-DD [--csv FILE] [--events FILE] [--json FILE] [--compare FILE]
   ADDRESS          N… address or 0x script hash
-  --from, --to     UTC days (inclusive); full ISO times such as 2026-12-01T06:00Z also work
+  --from, --to     UTC days (inclusive); full ISO times such as 2026-12-01T06:00:00Z also work (--to
+                   includes that whole second)
   --csv FILE       one row per transaction
   --events FILE    one line per event (SENT, RECEIVED, GAS CLAIMED, GAS CREDITED, VOTE, FEE, BLOCK REWARD),
                    with the token id of each NFT line
@@ -363,10 +379,6 @@ holds the recorded neo-cli answers.
 
 ## Limits
 
-- A range that reaches past the newest block is exported up to that block, and the output says so.
-- When two tokens in one export have the same symbol, each carries its contract hash (`GAS 0x53186a…`). So does
-  any token other than the real NEO and GAS that uses their name in upper or lower case, and any symbol that is
-  empty or has a space, control or non-ASCII character, which can be made to look like another one.
 - The node must be a NeoGo node with the NEP-17 transfer log and historic state, like the public COZ nodes
   (`mainnet1..4.neo.coz.io`). A C# node with the TokensTracker plugin does not log fee burns, so fees and
   fee-only transactions cannot be found there; the run says so and fails the fee check instead of exporting
@@ -376,14 +388,25 @@ holds the recorded neo-cli answers.
   only, and an upgrade does not fill the old gaps. NeoGo reports the setting since 0.112.0, so a run that read such a
   node's log marks nothing as checked, names a complete node and exits 2 (1 if a check failed as well).
   COZ's `testnet1`, `testnet2` and `mainnet5` ran that way on 2026-12-24, so they are not among the default nodes.
+- A token or NFT collection that is missing from the node's transfer log altogether, for a reason `getversion` does not
+  show, is noticed only if the account still holds some of it today and it either moved last inside the range or has
+  another balance after the range than before. So the run can exit 0 without a word about a token that came and left
+  inside the dates, or one that the account no longer holds at all. The same goes for any two missing transfers that
+  cancel out in a token with rows, unless they are NFTs whose owner check notices.
+- The 100 in **other tokens** is NeoGo's default. A node set to list fewer NFTs can hide some without a `[skip]`.
+- A range that ends in the future, such as `--to` with today's date, is exported up to the node's newest block. The
+  output gives that block's time and the run can exit 0, also when the node is behind: compare that time with the clock.
+- When two tokens in one export have the same symbol, or one calls itself NEO or GAS, its symbol is followed by its
+  contract hash (`GAS 0x53186a…`). Only the real NEO and GAS keep the bare name. The same goes for a symbol that is
+  empty or has a space, control or non-ASCII character, which can be made to look like another one.
+- A token whose symbol or decimals cannot be read (the call failed, or the contract is gone) is named by the start of
+  its hash, with amounts in its smallest unit; its balance check is then `[skip]` and the run exits 2.
 - NEP-17 tokens and NEP-11 NFTs. NFT token ids are given in hex as the node reports them (a collection's own
   naming, such as an integer id, is not decoded).
 - A vote is recognized when this account sent the transaction. A vote signed by this account inside a
   transaction someone else sent shows as a `claim`.
 - A token contract that was destroyed before the end of the range cannot be checked (`[skip]`, exit code 2).
   One deployed after the start counts as an opening balance of 0.
-- A token whose symbol or decimals cannot be read (the call failed, or the contract is gone) is named by the start of
-  its hash, with amounts in its smallest unit; its balance check is then `[skip]` and the run exits 2.
 - Committee members get one block-reward row about every 21 blocks; a year is a long CSV.
 - `n3-ledger` reports what happened on chain. It does not give prices or tax advice.
 
@@ -395,8 +418,8 @@ N3_LIVE=1 PYTHONPATH=src:tests python -m unittest tests.test_live -v   # against
 node tests/browser_check.js     # the page in a real browser against the command line; needs Playwright, see its first lines
 ```
 
-The offline tests replay recorded mainnet answers, including versions altered to lose a claim, change an amount
-or drop a fee burn, which must fail. CI runs them on Python 3.10 to 3.14 and the live tests weekly.
+The offline tests replay recorded mainnet answers, including versions altered to lose a claim or a whole token, change
+an amount or drop a fee burn, which must fail. CI runs them on Python 3.10 to 3.14 and the live tests weekly.
 
 ## License
 
