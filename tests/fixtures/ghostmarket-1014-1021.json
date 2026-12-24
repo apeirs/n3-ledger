@@ -1948,6 +1948,12 @@
 "sysfee": "8828227",
 "vmstate": "HALT"
 },
+"[\"getversion\",[]]": {
+"protocol": {
+"network": 860833102
+},
+"useragent": "/NEO-GO:0.124.0/"
+},
 "[\"invokefunction\",[\"0x577a51f7d39162c9de1db12a6b319c848e4c54e5\",\"decimals\",[]]]": {
 "exception": null,
 "stack": [

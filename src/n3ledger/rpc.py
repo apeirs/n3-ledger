@@ -8,6 +8,7 @@ mainnet.
 from __future__ import annotations
 
 import json
+import re
 import time
 import urllib.error
 import urllib.request
@@ -15,9 +16,10 @@ from typing import Any, Iterable, Sequence
 
 from . import __version__
 
+# Nodes with a complete transfer log. mainnet5, testnet1 and testnet2.neo.coz.io run with SaveInvocations: see log_gaps().
 NETWORKS = {
-    "mainnet": [f"https://mainnet{i}.neo.coz.io:443" for i in (1, 2, 3, 4, 5)],
-    "testnet": ["https://testnet1.neo.coz.io:443", "https://testnet2.neo.coz.io:443"],
+    "mainnet": [f"https://mainnet{i}.neo.coz.io:443" for i in (1, 2, 3, 4)],
+    "testnet": ["https://rpc.t5.n3.nspcc.ru:20331"],
 }
 
 USER_AGENT = f"n3-ledger/{__version__} (+https://github.com/apeirs/n3-ledger)"
@@ -38,6 +40,12 @@ def _key(method: str, params: Sequence[Any]) -> str:
     return json.dumps([method, list(params)], sort_keys=True, separators=(",", ":"))
 
 
+def _batch_limit(error: Any) -> int | None:
+    """The batch size a C# node allows, from its refusal of a larger one (neo-cli 3.11.6 allows 10)."""
+    m = re.search(r"Batch size exceeds the maximum of (\d+)", json.dumps(error))
+    return int(m.group(1)) if m else None
+
+
 class Rpc:
     """JSON-RPC over HTTPS with failover across several endpoints."""
 
@@ -49,6 +57,7 @@ class Rpc:
         self.retries = retries
         self._preferred = 0
         self.calls = 0  # number of HTTP round trips, for progress output
+        self.log_urls: set[str] = set()  # the nodes whose transfer log was read
 
     @classmethod
     def for_network(cls, network: str, extra: Sequence[str] = (), **kw: Any) -> "Rpc":
@@ -62,6 +71,7 @@ class Rpc:
     def _post(self, body: Any, lane: int = 0) -> Any:
         """POST to the preferred endpoint; `lane` > 0 starts at another one, to spread parallel work."""
         data = json.dumps(body).encode()
+        reads_log = any(r["method"].startswith("getnep") for r in (body if isinstance(body, list) else [body]))
         last: Exception | None = None
         base = self._preferred + lane
         for attempt in range(self.retries):
@@ -79,6 +89,8 @@ class Rpc:
                     if lane == 0:
                         self._preferred = (base + i) % len(self.urls)
                     self.calls += 1
+                    if reads_log:
+                        self.log_urls.add(url)
                     return out
                 except urllib.error.HTTPError as exc:
                     last = exc
@@ -100,6 +112,16 @@ class Rpc:
             raise RpcError(f"{method}: {err.get('message')} {err.get('data') or ''}".strip(), err.get("code"))
         return out["result"]
 
+    def log_versions(self) -> list[tuple[str, Any]]:
+        """(URL, getversion answer or RpcError) of every node whose transfer log was read, asked directly."""
+        out: list[tuple[str, Any]] = []
+        for url in sorted(self.log_urls):
+            try:
+                out.append((url, Rpc([url], self.timeout, self.retries).call("getversion")))
+            except RpcError as exc:
+                out.append((url, exc))
+        return out
+
     @property
     def lanes(self) -> int:
         """How many endpoints parallel work can be spread over."""
@@ -108,14 +130,20 @@ class Rpc:
     def batch(self, requests: Sequence[tuple[str, Sequence[Any]]], lane: int = 0) -> list[Any]:
         """Run many calls in as few round trips as possible. Errors become RpcError objects in the list."""
         results: list[Any] = []
-        for start in range(0, len(requests), MAX_BATCH):
-            chunk = requests[start : start + MAX_BATCH]
+        start, size = 0, MAX_BATCH
+        while start < len(requests):
+            chunk = requests[start : start + size]
             body = [
                 {"jsonrpc": "2.0", "id": i, "method": m, "params": list(p)} for i, (m, p) in enumerate(chunk)
             ]
             out = self._post(body, lane)
             if isinstance(out, dict):  # some nodes answer a batch with a single error object
+                limit = _batch_limit(out.get("error"))
+                if limit and limit < len(chunk):
+                    size = limit
+                    continue
                 raise RpcError(f"batch refused: {out.get('error')}")
+            start += len(chunk)
             by_id = {r.get("id"): r for r in out}
             for i, (m, _p) in enumerate(chunk):
                 r = by_id.get(i)
@@ -126,6 +154,21 @@ class Rpc:
                 else:
                     results.append(r["result"])
         return results
+
+
+def log_gaps(version: Any) -> str | None:
+    """Why a node's transfer log cannot be trusted, from its getversion answer; None if there is no known reason.
+
+    NeoGo with SaveInvocations writes no log entry for a transfer made by a contract call (nspcc-dev/neo-go#4558).
+    0.125.0 fixes that for new blocks only: it opens an older database as it is and does not fill the gaps. A database
+    keeps the setting it was created with, so the setting says enough, whatever the version."""
+    if not isinstance(version, dict):  # an RpcError, or nothing usable
+        return f"did not say how it runs ({version}), so its transfer log may miss transfers"
+    if (version.get("application") or {}).get("saveinvocations"):
+        network = (version.get("protocol") or {}).get("network")
+        node = {860833102: NETWORKS["mainnet"][0], 894710606: NETWORKS["testnet"][0]}.get(network, "one without that setting")
+        return f"runs with SaveInvocations, so its transfer log can miss transfers (nspcc-dev/neo-go#4558); use {node}"
+    return None
 
 
 def _slim(method: str, result: Any) -> Any:
@@ -148,6 +191,9 @@ def _slim(method: str, result: Any) -> Any:
             notes = [n for n in e.get("notifications") or [] if n.get("eventname") == "Vote"]
             ex.append({"trigger": e.get("trigger"), "vmstate": e.get("vmstate"), "notifications": notes})
         return {"txid": result.get("txid"), "executions": ex}
+    if method == "getversion":
+        out = {k: result[k] for k in ("useragent", "application") if k in result}
+        return {**out, "protocol": {"network": (result.get("protocol") or {}).get("network")}}
     return result
 
 
@@ -183,6 +229,13 @@ class RecordingRpc:
             self.tape[_key(m, p)] = {"__error__": str(r), "code": r.code} if isinstance(r, RpcError) else _slim(m, r)
         return res
 
+    def log_versions(self) -> list[tuple[str, Any]]:
+        res = self.inner.log_versions()
+        for _url, v in sorted(res, key=lambda x: bool(log_gaps(x[1]))):  # the tape has one node: keep a gap if any has one
+            self.tape[_key("getversion", [])] = ({"__error__": str(v), "code": v.code} if isinstance(v, RpcError)
+                                                 else _slim("getversion", v))
+        return res
+
     def save(self, path: str) -> None:
         with open(path, "w", encoding="utf-8") as fh:
             json.dump(self.tape, fh, indent=0, sort_keys=True)
@@ -216,6 +269,9 @@ class ReplayRpc:
         if isinstance(val, RpcError):
             raise val
         return val
+
+    def log_versions(self) -> list[tuple[str, Any]]:
+        return [("this node", self._get("getversion", []))]
 
     lanes = 1
 

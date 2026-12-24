@@ -4,7 +4,7 @@ One Neo N3 account's token history (NEP-17 tokens and NEP-11 NFTs) for a date ra
 moved, which NFT token ids, how much GAS was claimed, the fee this account actually paid and who paid it, and which
 rows were votes or claims. Then it checks the result against the chain: opening balance + every row = closing
 balance, per asset, and every NFT token id that moved in the range is owned at the end if its last move was in,
-and not owned if it was out, or the run fails with exit code 1. It needs a NeoGo node (the default public COZ
+and not owned if it was out, or the run fails with exit code 1. It needs a NeoGo node (the default public
 nodes are); see
 [Requirements and limitations](#requirements-and-limitations).
 
@@ -260,6 +260,10 @@ fails even when the count is right.
   Within one block, a token that moved both in and out is taken to have come in first. Divisible NFTs are covered
   by the balance check only.
 
+- **transfer log**: only shown when the node says it runs with `SaveInvocations`, or does not answer `getversion`:
+  its log may miss transfers, so every check that would pass is `[skip]` and the run exits 2 (1 if another
+  check failed), also with `--no-check`.
+
 - **compare** (with `--compare FILE`): every transaction and token amount of the wallet export (NEP-17 and NEP-11,
   per contract) equals the chain, and so do the token ids and directions of its NEP-11 lines.
 
@@ -279,6 +283,7 @@ Exit code 0: everything checked and reconciled. 1: a check failed; do not use th
    account's own transactions finds votes and faulted transactions.
 5. `invokefunctionhistoric balanceOf` before and after the range checks the result; `ownerOf` after the range
    checks each NFT token id that moved.
+   `getversion` tells whether the nodes that gave the transfer log can have left some out.
 
 ## Options
 
@@ -291,7 +296,8 @@ n3-ledger export ADDRESS --from YYYY-MM-DD --to YYYY-MM-DD [--csv FILE] [--event
                    with the token id of each NFT line
   --json FILE      rows, events, opening/closing balances and checks
   --compare FILE   check a Neon Wallet CSV export of the same account and dates against the chain
-  --rpc URL        RPC node (repeatable for failover); default: the public COZ mainnet nodes
+  --rpc URL        RPC node (repeatable for failover); default: public nodes, COZ's for mainnet,
+                   NSPCC's for testnet
   --network        mainnet (default) or testnet
   --no-check       skip the balance check
   -q               no progress output on stderr
@@ -314,15 +320,24 @@ The NEP-11 steps were run on NeoGo 0.124.0 (`mainnet1.neo.coz.io`, the GhostMark
 neo-cli 3.10.2 answered `getnep11transfers` for `NiD9ny9t…` (no NFTs), and has no `invokefunctionhistoric` for the
 `ownerOf` check either.
 
+neo-cli 3.11.6 (`seed1.neo.org:10332`, 2026-12-24) also refuses JSON-RPC batches of more than 10 requests. Versions up to
+0.4.0 stop there with `batch refused`; since 0.4.1 the batch is sent again in the size the node names, and the run
+above ends as on neo-cli 3.10.2: `[FAIL] fees`, balances `[skip]`, exit 1.
+
 So on neo-cli the run never claims a reconciled ledger: it exits 1 or 2. `tests/fixtures/csharp-1124-1127.json`
 holds the recorded neo-cli answers.
 
 ## Limits
 
 - The node must be a NeoGo node with the NEP-17 transfer log and historic state, like the public COZ nodes
-  (`mainnet1..5.neo.coz.io`). A C# node with the TokensTracker plugin does not log fee burns, so fees and
+  (`mainnet1..4.neo.coz.io`). A C# node with the TokensTracker plugin does not log fee burns, so fees and
   fee-only transactions cannot be found there; the run says so and fails the fee check instead of exporting
   wrong fees. Public C# nodes also lack `invokefunctionhistoric`.
+- A NeoGo node with `SaveInvocations` leaves transfers made by contract calls out of its transfer log
+  ([nspcc-dev/neo-go#4558](https://github.com/nspcc-dev/neo-go/issues/4558)). NeoGo 0.125.0 fixes this for new blocks
+  only, and an upgrade does not fill the old gaps. NeoGo reports the setting since 0.112.0, so a run that read such a
+  node's log marks nothing as checked, names a complete node and exits 2 (1 if a check failed as well).
+  COZ's `testnet1`, `testnet2` and `mainnet5` ran that way on 2026-12-24, so they are not among the default nodes.
 - NEP-17 tokens and NEP-11 NFTs. NFT token ids are given in hex as the node reports them (a collection's own
   naming, such as an integer id, is not decoded).
 - A vote is recognized when this account sent the transaction. A vote signed by this account inside a
