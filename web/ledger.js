@@ -236,15 +236,16 @@ async function assetInfo(rpc, hashes, nep11) {
   const res = reqs.length ? await rpc.batch(reqs) : [];
   const out = new Map();
   hashes.forEach((h, i) => {
-    let symbol = h.slice(0, 10), decimals = 0;
+    let symbol = h.slice(0, 10), decimals = 0, known = false; // false: amounts are in smallest units
     try {
       const s = stackValue(res[2 * i].stack[0]), d = stackValue(res[2 * i + 1].stack[0]);
       if (s instanceof Uint8Array && typeof d === "bigint" && d >= 0n && d <= 255n) {
         symbol = new TextDecoder("utf-8", { ignoreBOM: true }).decode(s);
         decimals = Number(d);
+        known = true;
       }
     } catch { /* keep the short hash */ }
-    out.set(h, { hash: h, symbol, decimals, nep11: nep11.has(h), fmt: (raw) => formatAmount(raw, decimals) });
+    out.set(h, { hash: h, symbol, decimals, known, nep11: nep11.has(h), fmt: (raw) => formatAmount(raw, decimals) });
   });
   // Any contract may call itself "GAS". A symbol that is also NEO's, GAS's or another token's here, or that is not
   // printable ASCII as NEP-17 asks (so it can look like another), gets the contract hash.
@@ -431,7 +432,7 @@ async function reconcile(rpc, led, myHash, check, progress) { // opening + rows 
     balances(rpc, led.firstBlock - 1, myHash, assets, true),
     balances(rpc, led.lastBlock, myHash, assets, false)]);
   for (const a of assets) {
-    const { symbol, fmt } = led.assets.get(a), o = before.get(a), c = after.get(a), name = `balance ${symbol}`;
+    const { symbol, fmt, known } = led.assets.get(a), o = before.get(a), c = after.get(a), name = `balance ${symbol}`;
     led.opening.set(a, typeof o === "bigint" ? o : null);
     led.closing.set(a, typeof c === "bigint" ? c : null);
     if (typeof o !== "bigint" || typeof c !== "bigint") {
@@ -439,7 +440,9 @@ async function reconcile(rpc, led, myHash, check, progress) { // opening + rows 
       continue;
     }
     const moved = led.rows.reduce((s, r) => s + net(r, a), 0n);
-    if (o + moved === c) check(name, true, `opening ${fmt(o)} ${moved >= 0n ? "+" : "-"} ${fmt(moved < 0n ? -moved : moved)} = closing ${fmt(c)}`);
+    if (o + moved === c && !known) check(name, null, "not verifiable on this node (the token gave no symbol or decimals, so its " +
+      "amounts are in smallest units)");
+    else if (o + moved === c) check(name, true, `opening ${fmt(o)} ${moved >= 0n ? "+" : "-"} ${fmt(moved < 0n ? -moved : moved)} = closing ${fmt(c)}`);
     else check(name, false, `opening ${fmt(o)} + rows ${fmt(moved)} = ${fmt(o + moved)}, but balanceOf after block ` +
       `${thousands(led.lastBlock)} is ${fmt(c)} (difference ${fmt(c - o - moved)}): rows are missing or wrong`);
   }
@@ -460,7 +463,7 @@ async function checkOtherTokens(rpc, led, myHash, check, progress) { // tokens h
     return;
   }
   const others = [...moved.keys()].filter((a) => !led.assets.has(a)).sort(cmp);
-  const lost = others.filter((a) => led.firstBlock <= moved.get(a) && moved.get(a) <= led.lastBlock)
+  const lost = others.filter((a) => moved.get(a) && led.firstBlock <= moved.get(a) && moved.get(a) <= led.lastBlock)
     .map((a) => `${a} last moved in block ${thousands(moved.get(a))}, inside these dates`);
   let unknown = [], silent = others.filter((a) => !moved.get(a)); // held, but the node knows no transfer: fake tokens do that
   if (silent.length) {

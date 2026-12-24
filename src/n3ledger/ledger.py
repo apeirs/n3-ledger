@@ -43,6 +43,7 @@ class Asset:
     symbol: str
     decimals: int
     nep11: bool = False  # an NFT contract: amounts count tokens (or token fractions), each leg has a token id
+    known: bool = True  # False: the contract gave no usable symbol and decimals, so amounts are in smallest units
 
     def fmt(self, raw: int) -> str:
         return format_amount(raw, self.decimals)
@@ -151,8 +152,8 @@ def _asset_info(rpc: Any, hashes: list[str], nep11: set[str]) -> dict[str, Asset
             if type(dec) is not int or not 0 <= dec <= 255:
                 raise ValueError("decimals is not a small Integer")
         except (TypeError, KeyError, IndexError, ValueError, AttributeError):
-            sym, dec = h[:10], 0
-        out[h] = Asset(h, sym, dec, h in nep11)
+            sym, dec = h[:10], None
+        out[h] = Asset(h, sym, dec or 0, h in nep11, dec is not None)
     # Any contract may call itself "GAS". A symbol that is also NEO's, GAS's or another token's here, or that is not
     # printable ASCII as NEP-17 asks (so it can look like another), gets the contract hash.
     seen = Counter(a.symbol.upper() for a in out.values() if a.hash not in (NEO, GAS)) + Counter({"NEO": 1, "GAS": 1})
@@ -427,7 +428,10 @@ def reconcile(rpc: Any, led: Ledger, progress: Callable[[str], None] = lambda _m
             led.checks.append(Check(f"balance {asset.symbol}", None, f"not verifiable on this node ({why})"))
             continue
         moved = sum(r.net(a) for r in led.rows)
-        if o + moved == c:
+        if o + moved == c and not asset.known:
+            led.checks.append(Check(f"balance {asset.symbol}", None, "not verifiable on this node (the token gave no "
+                                    "symbol or decimals, so its amounts are in smallest units)"))
+        elif o + moved == c:
             led.checks.append(Check(f"balance {asset.symbol}", True,
                                     f"opening {asset.fmt(o)} {'+' if moved >= 0 else '-'} {asset.fmt(abs(moved))} "
                                     f"= closing {asset.fmt(c)}"))
@@ -456,7 +460,7 @@ def check_other_tokens(rpc: Any, led: Ledger, progress: Callable[[str], None] = 
         return
     others = sorted(set(moved) - set(led.assets))
     lost = [f"{a} last moved in block {moved[a]:,}, inside these dates" for a in others
-            if led.first_block <= moved[a] <= led.last_block]
+            if moved[a] and led.first_block <= moved[a] <= led.last_block]
     unknown = []
     silent = [a for a in others if not moved[a]]  # held, but the node knows no transfer: fake tokens do that
     if silent:

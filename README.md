@@ -367,6 +367,8 @@ holds the recorded neo-cli answers.
   transaction someone else sent shows as a `claim`.
 - A token contract that was destroyed before the end of the range cannot be checked (`[skip]`, exit code 2).
   One deployed after the start counts as an opening balance of 0.
+- A token whose symbol or decimals cannot be read (the call failed, or the contract is gone) is named by the start of
+  its hash, with amounts in its smallest unit; its balance check is then `[skip]` and the run exits 2.
 - Committee members get one block-reward row about every 21 blocks; a year is a long CSV.
 - `n3-ledger` reports what happened on chain. It does not give prices or tax advice.
 
@@ -375,6 +377,7 @@ holds the recorded neo-cli answers.
 ```
 PYTHONPATH=src:tests python -m unittest discover -s tests -t . -v      # offline, recorded mainnet fixtures
 N3_LIVE=1 PYTHONPATH=src:tests python -m unittest tests.test_live -v   # against public mainnet RPC
+node tests/browser_check.js     # the page in a real browser against the command line; needs Playwright, see its first lines
 ```
 
 The offline tests replay recorded mainnet answers, including versions altered to lose a claim, change an amount

@@ -168,6 +168,32 @@ class SameAsPython(unittest.TestCase):
         build(rec, ME, "2026-12-01", "2026-12-21")
         self.assertFalse(self.same(rec.tape, ME, "2026-12-01", "2026-12-21")["unfinished"])
 
+    def test_dates_from_before_the_first_block(self):
+        fake = "0x" + "fa" * 20
+
+        class Chain(QuietChain):  # with a token that claims a balance for every account, as two on mainnet do
+            def call(self, method, params=()):
+                if method == "getnep17balances":
+                    return {"balance": [{"assethash": fake, "amount": "7", "lastupdatedblock": 0}]}
+                if method == "invokefunctionhistoric" and params[1] == fake:
+                    return {"state": "HALT", "stack": [{"type": "Integer", "value": "7"}]}
+                return super().call(method, params)
+        rec = RecordingRpc(Chain())
+        led = build(rec, ME, "2026-10-01", "2026-12-21")
+        self.assertEqual(led.first_block, 0)
+        self.assertTrue(led.verified(), led.checks)
+        self.assertTrue(self.same(rec.tape, ME, "2026-10-01", "2026-12-21")["verified"])
+
+    def test_a_token_that_does_not_say_its_decimals_never_verifies(self):
+        for name in ("symbol", "decimals"):
+            for answer in ({"__error__": "timeout", "code": -100}, {"state": "FAULT", "stack": [], "exception": "x"}):
+                with self.subTest(name=name, answer=answer):
+                    t = tape(FULL[0])
+                    t[f'["invokefunction",["0x90591dbfddd3c5a8e8fd0b5c8eb4a904e13a4c32","{name}",[]]]'] = answer
+                    js = self.same(t, *FULL[1:])
+                    self.assertIn(",33000000000,0x90591dbf,", js["events"])  # 330 with its 8 decimals
+                    self.assertFalse(js["verified"] or js["failed"])
+
     def test_a_token_missing_from_the_log(self):
         t = tape(FULL[0])
         for k, v in t.items():
