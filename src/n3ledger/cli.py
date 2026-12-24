@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import csv
 import json
+import os
 import sys
 from typing import Any
 
@@ -145,6 +146,45 @@ def write_events_csv(led: Ledger, path: str) -> None:
                         e.token_id])
 
 
+def _check(c: Check) -> str:
+    mark = {True: "ok  ", False: "FAIL", None: "skip"}[c.ok]
+    return f"[{mark}] {c.name}: {c.detail}"
+
+
+def _own_checks(led: Ledger) -> list[Check]:
+    """The checks of the ledger itself: --compare is about the wallet's file."""
+    return [c for c in led.checks if c.name != "compare"]
+
+
+def _reconciles(led: Ledger) -> bool:
+    own = _own_checks(led)
+    return all(c.ok for c in own) and any(c.name.startswith("balance") for c in own)
+
+
+def write_note(led: Ledger, path: str) -> str | None:
+    """A CSV cannot say that its checks failed or were not made, so PATH.checks.txt beside it does. After a run that
+    reconciles there is none, but one that an earlier run left there is brought up to date."""
+    note = path + ".checks.txt"
+    if not os.path.isfile(path) or (_reconciles(led) and not os.path.exists(note)):  # not a file: /dev/stdout, a pipe
+        return None
+    own = _own_checks(led)
+    if any(c.ok is False for c in own):
+        verdict = "DOES NOT RECONCILE: this file does not match the chain. Do not use it as it is."
+    elif _reconciles(led):
+        verdict = "Checked: opening balance + rows = closing balance for every asset listed below."
+    else:
+        verdict = "UNVERIFIED: not everything was checked, so transfers may be missing or wrong in this file."
+    lines = [f"{os.path.basename(path)}: Neo N3 account {led.address}, {when(led.lo_ms)} .. {when(led.hi_ms)}", "",
+             verdict, "", *(" ".join(_check(c).splitlines()) for c in own)]
+    if not any(c.name.startswith("balance") for c in own):
+        lines.append("[skip] balances: not checked in this run")
+    if led.unfinished and led.last_time is not None:
+        lines.append(f"These dates were not over: complete at most up to {when(led.last_time)}.")
+    with open(note, "w", encoding="utf-8", errors="backslashreplace") as fh:
+        fh.write("\n".join([*lines, "", f"Written by n3-ledger {__version__}. Keep this note with the file.", ""]))
+    return note
+
+
 def print_comparison(cmp: Comparison, out: Any = None) -> None:
     p = lambda s="": print(s, file=out or sys.stdout)  # noqa: E731
     p(f"  compared with {cmp.path}: {cmp.lines} line(s), {cmp.txids} transaction(s)"
@@ -216,12 +256,10 @@ def print_ledger(led: Ledger, out: Any = None, cmp: Comparison | None = None) ->
         p()
         print_comparison(cmp, out)
     for c in led.checks:
-        mark = {True: "ok  ", False: "FAIL", None: "skip"}[c.ok]
-        p(f"  [{mark}] {c.name}: {c.detail}")
-    own = [c for c in led.checks if c.name != "compare"]
-    if own and all(c.ok for c in own) and any(c.name.startswith("balance") for c in own):
+        p(f"  {_check(c)}")
+    if _reconciles(led):
         p("  balances reconcile: opening + rows = closing for every asset listed above"
-          + (", and every NFT moved is where the rows say" if any(c.name == "nft owners" for c in own) else ""))
+          + (", and every NFT moved is where the rows say" if any(c.name == "nft owners" for c in led.checks) else ""))
 
 
 # -- commands ------------------------------------------------------------------------------
@@ -253,12 +291,17 @@ def cmd_export(args: argparse.Namespace) -> int:
         except (OSError, ValueError) as exc:
             _stderr(f"error: {exc}")
             return EXIT_ERROR
-    if args.csv:
-        write_csv(led, args.csv)
-        progress(f"wrote {args.csv}")
-    if args.events:
-        write_events_csv(led, args.events)
-        progress(f"wrote {args.events}")
+    for path, write in ((args.csv, write_csv), (args.events, write_events_csv)):
+        if path:
+            write(led, path)
+            progress(f"wrote {path}")
+            try:
+                note = write_note(led, path)
+            except OSError as exc:
+                _stderr(f"warning: could not write the check results beside {path}: {exc}")
+            else:
+                if note:
+                    progress(f"wrote {note}: the result of the checks, keep it with {path}")
     if args.json:
         with open(args.json, "w", encoding="utf-8") as fh:
             json.dump(ledger_dict(led, cmp), fh, indent=1)
@@ -289,7 +332,8 @@ def main(argv: list[str] | None = None) -> int:
     ex.add_argument("address", help="N… address or 0x script hash")
     ex.add_argument("--from", dest="start", required=True, help="first day, YYYY-MM-DD (UTC)")
     ex.add_argument("--to", dest="end", required=True, help="last day, YYYY-MM-DD (UTC, inclusive)")
-    ex.add_argument("--csv", help="write rows to this CSV file")
+    ex.add_argument("--csv", help="write rows to this CSV file; when a check failed or was not made, "
+                    "FILE.checks.txt beside it says so (also for --events)")
     ex.add_argument("--events", metavar="FILE", help="write one line per event (SENT, RECEIVED, GAS CLAIMED, "
                     "GAS CREDITED, VOTE, FEE) to this CSV file; fees only on the line of a transaction this "
                     "account paid for")

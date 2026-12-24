@@ -35,7 +35,8 @@ python3 -m http.server --directory web 8000    # then open http://localhost:8000
   tampered with, and requires both CSV files and every check to be byte for byte what the Python tool gives.
 - When a check fails, the page says not to use the files, and their names end in `-DOES-NOT-RECONCILE`. When a check
   could not be made, they end in `-unverified`. When the last day is not over yet, the page says up to which block time
-  the lines go, and so do the file names.
+  the lines go, and so do the file names. The command line keeps the names you give and writes a
+  [note](#checks-and-exit-codes) beside the files instead.
 - The page has the same blind spots as the command line. When a node says that its transfer log can miss transfers, or
   is a version that hides this, nothing counts as checked. When a node leaves transfers out without saying so, the page
   notices if a listed token no longer adds up, or if a token without a line is still held and either moved last in these
@@ -281,6 +282,12 @@ fails even when the count is right.
 
 ## Checks and exit codes
 
+A CSV file has no place for a warning. So when a check failed or was not made, also with `--no-check`, the command line
+writes a note beside each CSV file, `2025.csv.checks.txt` for `2025.csv`: `DOES NOT RECONCILE` or `UNVERIFIED`, then
+every check with its result. The CSV itself keeps its name and says nothing, so send the note along when you pass the
+file on. After a run that reconciles there is no note; if an earlier run left one, it is rewritten with the new result.
+A difference found by `--compare` is not in it, because that is about the wallet's file.
+
 - **fees**: the sum of this account's fee burns in each block must equal sysfee + netfee of the transactions it
   sent in that block, and every transaction it sent must have a burn.
 - **balance**: for NEO, GAS and every token that moved, `balanceOf` after the block before the range plus the sum
@@ -342,7 +349,8 @@ n3-ledger export ADDRESS --from YYYY-MM-DD --to YYYY-MM-DD [--csv FILE] [--event
   ADDRESS          N… address or 0x script hash
   --from, --to     UTC days (inclusive); full ISO times such as 2026-12-01T06:00:00Z also work (--to
                    includes that whole second)
-  --csv FILE       one row per transaction
+  --csv FILE       one row per transaction; FILE.checks.txt is written beside it, and beside the --events file,
+                   when a check failed or was not made
   --events FILE    one line per event (SENT, RECEIVED, GAS CLAIMED, GAS CREDITED, VOTE, FEE, BLOCK REWARD),
                    with the token id of each NFT line
   --json FILE      rows, events, opening/closing balances and checks
@@ -391,7 +399,7 @@ holds the recorded neo-cli answers.
   node's log marks nothing as checked, names a complete node and exits 2 (1 if a check failed as well).
   COZ's `testnet1`, `testnet2` and `mainnet5` ran that way on 2026-12-24, so they are not among the default nodes.
   Tested on private nodes with 0.108.0, 0.108.1, 0.109.0, 0.109.1, 0.110.0 and 0.111.0, which do not report the setting:
-  with it on or off, no run exited 0.
+  with it on or off, no run exited 0. NFTs were tested on 0.110.0 only: with it on, no NFT transfer was in the log.
 - A token or NFT collection that is missing from the node's transfer log altogether, for a reason `getversion` does not
   show, is noticed only if the account still holds some of it today and it either moved last inside the range or has
   another balance after the range than before. So the run can exit 0 without a word about a token that came and left
