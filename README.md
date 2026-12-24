@@ -316,7 +316,8 @@ fails even when the count is right.
   per contract) equals the chain, and so do the token ids and directions of its NEP-11 lines. Not done after a
   `[skip]` of **transfer log** or **range**.
 
-Exit code 0: everything checked and reconciled. 1: a check failed; do not use the export as it is.
+Exit code 0: every check that ran passed, for the tokens listed; [Limits](#limits) names the missing transfers it can't
+notice. 1: a check failed; do not use the export as it is.
 2: an error, or some balances could not be checked on this node (the report says which; `--no-check` skips it).
 
 ## How it works
