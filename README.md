@@ -384,11 +384,14 @@ holds the recorded neo-cli answers.
   (`mainnet1..4.neo.coz.io`). A C# node with the TokensTracker plugin does not log fee burns, so fees and
   fee-only transactions cannot be found there; the run says so and fails the fee check instead of exporting
   wrong fees. Public C# nodes also lack `invokefunctionhistoric`.
-- A NeoGo node with `SaveInvocations` leaves transfers made by contract calls out of its transfer log
+- A NeoGo node with `SaveInvocations` leaves every transfer made in a transaction out of its transfer log, ordinary
+  wallet transfers included; fee burns and block rewards stay
   ([nspcc-dev/neo-go#4558](https://github.com/nspcc-dev/neo-go/issues/4558)). NeoGo 0.125.0 fixes this for new blocks
   only, and an upgrade does not fill the old gaps. NeoGo reports the setting since 0.112.0, so a run that read such a
   node's log marks nothing as checked, names a complete node and exits 2 (1 if a check failed as well).
   COZ's `testnet1`, `testnet2` and `mainnet5` ran that way on 2026-12-24, so they are not among the default nodes.
+  Tested on private nodes with 0.108.0, 0.108.1, 0.109.0, 0.109.1, 0.110.0 and 0.111.0, which do not report the setting:
+  with it on or off, no run exited 0.
 - A token or NFT collection that is missing from the node's transfer log altogether, for a reason `getversion` does not
   show, is noticed only if the account still holds some of it today and it either moved last inside the range or has
   another balance after the range than before. So the run can exit 0 without a word about a token that came and left
