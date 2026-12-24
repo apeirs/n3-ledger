@@ -37,11 +37,11 @@ account paid it, and a check that the lines add up to the balance on chain.</p>
     <button id="save-events" type="button">Download events (CSV)</button>
     <button id="save-rows" type="button">Download one line per transaction (CSV)</button>
   </p>
-  <h2>Totals</h2>
-  <div class="scroll"><table id="totals"></table></div>
-  <h2>Events</h2>
+  <h2 id="totals-title">Totals</h2>
+  <div class="scroll" tabindex="0" role="region" aria-labelledby="totals-title"><table id="totals"></table></div>
+  <h2 id="events-title">Events</h2>
   <p id="shown"></p>
-  <div class="scroll"><table id="events"></table></div>
+  <div class="scroll" tabindex="0" role="region" aria-labelledby="events-title"><table id="events"></table></div>
   <h2>Checks</h2>
   <ul id="checks"></ul>
   <p>These checks start from the node's list of transfers. If the node says that its list can be incomplete, nothing

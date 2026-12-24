@@ -485,6 +485,22 @@ class Page(unittest.TestCase):
         wraps = re.findall(r"([^{}]*)\{[^}]*overflow-wrap: anywhere", read("style.css"))
         self.assertTrue(any("body" in sel for sel in wraps), wraps)
 
+    def test_wide_tables_can_be_scrolled_with_the_keyboard(self):
+        """WebKit, unlike Chromium and Firefox, gives a box that scrolls no focus by itself."""
+        html = read("index.html")
+        boxes = re.findall(r'<div class="scroll"([^>]*)>', html)
+        self.assertEqual(len(boxes), len(re.findall("<table", html)))
+        for box in boxes:
+            self.assertIn('tabindex="0" role="region"', box)
+            label = re.search(r'aria-labelledby="([^"]+)"', box).group(1)
+            self.assertIn(f'<h2 id="{label}">', html)
+
+    def test_buttons_have_their_own_colours(self):
+        """WebKit's own are white on light grey in dark mode."""
+        css = read("style.css")
+        self.assertRegex(css, r"(?m)^button \{[^}]*background: var\(--button\); color: CanvasText;")
+        self.assertEqual(len(re.findall(r"--button: #\w+;", css)), 2)  # light and dark
+
     def test_chain_text_is_never_html(self):
         for name in ("app.js", "ledger.js"):
             self.assertNotRegex(read(name), r"innerHTML|outerHTML|insertAdjacentHTML|document\.write|eval\(|new Function")
