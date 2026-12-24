@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from datetime import datetime, timezone
 from typing import Any
 
@@ -16,8 +17,10 @@ def parse_day(s: str) -> int:
     s = s.strip()
     if s.endswith(("Z", "z")):
         s = s[:-1] + "+00:00"
+    # Python 3.10 reads only 3 or 6 decimals of a second
+    iso = re.sub(r"(:\d\d\.)(\d+)", lambda m: m[1] + m[2][:6].ljust(6, "0"), s)
     try:
-        dt = datetime.fromisoformat(s)
+        dt = datetime.fromisoformat(iso)
     except ValueError:
         raise ValueError(f"not a date: {s!r} (use YYYY-MM-DD)") from None
     if dt.tzinfo is None:

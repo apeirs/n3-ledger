@@ -9,6 +9,8 @@ class TimeTests(unittest.TestCase):
         lo, hi = day_range("2026-12-13T15:19:21Z", "2026-12-13T15:26:17Z")
         self.assertTrue(lo <= 1797175577121 <= hi)
         self.assertEqual(day_range("2026-12-13", "2026-12-13T15:26:17.100Z")[1], 1797175577100)
+        for end in ("2026-12-13T15:26:17.1Z", "2026-12-13T15:26:17.1000000Z"):
+            self.assertEqual(day_range("2026-12-13", end)[1], 1797175577100)
 
     def test_to_is_inclusive_whole_day(self):
         lo, hi = day_range("2026-11-24", "2026-11-27")
