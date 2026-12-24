@@ -122,6 +122,10 @@ class Rpc:
                 out.append((url, exc))
         return out
 
+    def now_ms(self) -> int | None:
+        """Wall clock, to tell a range that is over from one that is not; None in an old recording."""
+        return int(time.time() * 1000)
+
     @property
     def lanes(self) -> int:
         """How many endpoints parallel work can be spread over."""
@@ -223,6 +227,10 @@ class RecordingRpc:
         self.tape[_key(method, params)] = _slim(method, res)
         return res
 
+    def now_ms(self) -> int | None:
+        self.tape[_key("now", [])] = self.inner.now_ms()
+        return self.tape[_key("now", [])]
+
     @property
     def lanes(self) -> int:
         return self.inner.lanes
@@ -282,6 +290,9 @@ class ReplayRpc:
 
     def log_versions(self) -> list[tuple[str, Any]]:
         return [("this node", self._get("getversion", []))]
+
+    def now_ms(self) -> int | None:
+        return self.tape.get(_key("now", []))
 
     lanes = 1
 

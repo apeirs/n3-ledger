@@ -1614,10 +1614,33 @@
 "index": 9813258,
 "time": 1778701545364
 },
+"[\"getnep11balances\",[\"NdJbpKzsxT3UtHDDQnfgMWemsvuh7Tj64J\"]]": {
+"balance": []
+},
 "[\"getnep11transfers\",[\"NdJbpKzsxT3UtHDDQnfgMWemsvuh7Tj64J\",1796169601500,1796170499077,1000,0]]": {
 "address": "NdJbpKzsxT3UtHDDQnfgMWemsvuh7Tj64J",
 "received": [],
 "sent": []
+},
+"[\"getnep17balances\",[\"NdJbpKzsxT3UtHDDQnfgMWemsvuh7Tj64J\"]]": {
+"balance": [
+{
+"assethash": "0xef4073a0f2b305a38ec4050e4d3d28bc40ea63f5",
+"lastupdatedblock": 15956186
+},
+{
+"assethash": "0xb249c1c038545a9e9d223f54accd85e457e4909e",
+"lastupdatedblock": 0
+},
+{
+"assethash": "0xd2a4cff31913016155e38e474a2c06d08be276cf",
+"lastupdatedblock": 15956186
+},
+{
+"assethash": "0x53186ae99546421509079d44a5383ed26e3bca44",
+"lastupdatedblock": 0
+}
+]
 },
 "[\"getnep17transfers\",[\"NdJbpKzsxT3UtHDDQnfgMWemsvuh7Tj64J\",1796169601500,1796170499077,1000,0]]": {
 "address": "NdJbpKzsxT3UtHDDQnfgMWemsvuh7Tj64J",
@@ -2262,6 +2285,26 @@
 {
 "type": "Integer",
 "value": "660100"
+}
+],
+"state": "HALT"
+},
+"[\"invokefunctionhistoric\",[15371705,\"0x53186ae99546421509079d44a5383ed26e3bca44\",\"balanceOf\",[{\"type\":\"Hash160\",\"value\":\"0x6e332d6c6564676572206e6f206163636f756e74\"}]]]": {
+"exception": null,
+"stack": [
+{
+"type": "Integer",
+"value": "10000000000000000"
+}
+],
+"state": "HALT"
+},
+"[\"invokefunctionhistoric\",[15371705,\"0xb249c1c038545a9e9d223f54accd85e457e4909e\",\"balanceOf\",[{\"type\":\"Hash160\",\"value\":\"0x6e332d6c6564676572206e6f206163636f756e74\"}]]]": {
+"exception": null,
+"stack": [
+{
+"type": "Integer",
+"value": "10000000000000000"
 }
 ],
 "state": "HALT"

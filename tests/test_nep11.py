@@ -44,8 +44,9 @@ class Nep11Tests(unittest.TestCase):
     def test_rows_and_checks(self):
         self.assertEqual(len(self.led.rows), 34)
         self.assertEqual(self.led.entries, 38)
-        self.assertTrue(self.led.verified(), self.led.checks)
-        self.assertEqual(checks(self.led)["nft owners"], True)
+        got = checks(self.led)  # this account holds more NFTs than a NeoGo node lists
+        self.assertIsNone(got.pop("other tokens"))
+        self.assertEqual(set(got.values()), {True}, self.led.checks)
         self.assertEqual((self.led.opening[GHOST], self.led.closing[GHOST]), (1772, 1781))
         self.assertTrue(self.led.assets[GHOST].nep11)
 
@@ -145,8 +146,9 @@ class Nep11Tests(unittest.TestCase):
                 rows = {r["txid"]: r for r in csv.DictReader(fh)}
             with open(ev_csv, newline="", encoding="utf-8") as fh:
                 ev = [r for r in csv.DictReader(fh) if r["txid"] == LISTING]
-        self.assertEqual(code, 0)
-        self.assertIn("every NFT moved is where the rows say", out)
+        self.assertEqual(code, 2)
+        self.assertIn("[skip] other tokens: not verifiable on this node (it lists 100 NFTs", out)
+        self.assertIn("[ok  ] nft owners", out)
         self.assertEqual(rows[LISTING]["GHOST"], "2")
         self.assertIn("NM6WK4xbVWGYCjzEUxLmQeJVVoKpzaqBxb +1 GHOST #a625", rows[LISTING]["transfers"])
         self.assertEqual([(r["event"], r["asset"], r["token_id"]) for r in ev],

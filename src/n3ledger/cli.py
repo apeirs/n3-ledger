@@ -11,7 +11,7 @@ from typing import Any
 from . import __version__
 from .codec import format_amount
 from .compare import Comparison, compare
-from .ledger import LOG_CHECK, Check, Ledger, LedgerError, Row, build, events
+from .ledger import LOG_CHECK, RANGE_CHECK, Check, Ledger, LedgerError, Row, build, events
 from .rpc import RecordingRpc, ReplayRpc, Rpc, RpcError
 from .timefind import when
 
@@ -53,6 +53,8 @@ def ledger_dict(led: Ledger, cmp: Comparison | None = None) -> dict[str, Any]:
         "to": when(led.hi_ms),
         "first_block": led.first_block,
         "last_block": led.last_block,
+        "last_block_time": when(led.last_time) if led.last_time is not None else None,
+        "range_is_over": not led.unfinished,
         "assets": {a.symbol: {"hash": a.hash, "decimals": a.decimals, "standard": "NEP-11" if a.nep11 else "NEP-17"}
                    for a in led.assets.values()},
         "opening": {led.assets[a].symbol: (None if v is None else led.assets[a].fmt(v)) for a, v in led.opening.items()},
@@ -175,6 +177,8 @@ def print_ledger(led: Ledger, out: Any = None, cmp: Comparison | None = None) ->
     else:
         p(f"  blocks {led.first_block:,} .. {led.last_block:,}, {len(led.rows)} row(s) from {led.entries} "
           f"transfer-log entries")
+        if led.unfinished:
+            p(f"  these dates are not over: complete up to {when(led.last_time)}, the newest block")
         p()
         moved = [h for h in led.assets if any(r.deltas.get(h) for r in led.rows)]
         heads = ["block", "time (UTC)", "txid", "kind"] + [led.assets[h].symbol for h in moved] + \
@@ -235,9 +239,9 @@ def cmd_export(args: argparse.Namespace) -> int:
         if args.record and isinstance(rpc, RecordingRpc):
             rpc.save(args.record)
     cmp = None
-    gaps = any(c.name == LOG_CHECK for c in led.checks)
-    if args.compare and gaps:  # a transfer the log misses would look like a mistake in the wallet's export
-        led.checks.append(Check("compare", None, "not done on this node (see transfer log)"))
+    gaps = [c.name for c in led.checks if c.name in (LOG_CHECK, RANGE_CHECK)]
+    if args.compare and gaps:  # a transfer this node misses would look like a mistake in the wallet's export
+        led.checks.append(Check("compare", None, f"not done on this node (see {gaps[-1]})"))
     elif args.compare:
         try:
             cmp = compare(led, args.compare)
@@ -264,8 +268,9 @@ def cmd_export(args: argparse.Namespace) -> int:
     if not led.ok():
         return EXIT_CHECK_FAILED
     if (gaps or not args.no_check) and not led.verified():
-        _stderr("warning: " + ("this node's transfer log can miss transfers" if gaps else "some balances could not be "
-                 "verified on this node") + " (see [skip] above)")
+        _stderr("warning: " + ("this node's transfer log can miss transfers" if LOG_CHECK in gaps
+                               else "this node has not all blocks of these dates" if gaps
+                               else "some balances could not be verified on this node") + " (see [skip] above)")
         return EXIT_ERROR
     return EXIT_OK
 

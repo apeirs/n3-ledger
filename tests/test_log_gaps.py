@@ -18,10 +18,12 @@ VERSION = '["getversion",[]]'
 
 
 def came_and_left(t):
-    """The airdropped token left again within the dates, and the log has neither move: no row."""
+    """The airdropped token left again within the dates, and the log has neither move: no row, no balance today."""
     for k, v in t.items():
         if k.startswith('["getnep17transfers"'):
             v["received"] = [e for e in v["received"] if e["assethash"] != NGASX]
+    held = t[f'["getnep17balances",["{ME}"]]']["balance"]
+    held[:] = [b for b in held if b["assethash"] != NGASX]
 
 
 def saves_invocations(t):  # as mainnet5.neo.coz.io answered on 2026-12-24
@@ -40,7 +42,7 @@ class LogGaps(unittest.TestCase):
         self.assertNotIn(NGASX, led.assets)
         self.assertEqual([c for c in led.checks if c.ok], [])
         self.assertTrue(led.ok())  # nothing is known to be wrong
-        self.assertNotIn("none moved", str(led.checks))
+        self.assertNotIn("none found to have moved", str(led.checks))
         name, detail = led.checks[-1].name, led.checks[-1].detail
         self.assertEqual(name, "transfer log")
         self.assertIn("can miss transfers", detail)
