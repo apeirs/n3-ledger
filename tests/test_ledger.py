@@ -1,11 +1,18 @@
+import base64
 import json
+import os
+import tempfile
 import unittest
+from unittest import mock
 
-from helpers import (ACCEPT, BUSY, BUSY_CASE, CLAIM, COMMITTEE_CASE, CSHARP, FULL, ME, PAYOUT, RECEIPT, VOTE,
-                     replay, transfers_key)
+from helpers import (ACCEPT, BUSY, BUSY_CASE, CLAIM, COMMITTEE_CASE, CSHARP, FIX, FULL, ME, PAYOUT, RECEIPT, VOTE,
+                     replay, run_cli, tape, transfers_key)
 
 from n3ledger import ledger as L
 from n3ledger.ledger import GAS, NEO, LedgerError, build
+from n3ledger.codec import to_hash
+from n3ledger.rpc import _key
+from n3ledger.timefind import parse_day
 
 
 def run(case, edit=None, check=True):
@@ -49,7 +56,7 @@ class AcceptanceTests(unittest.TestCase):
         self.assertEqual(r.fee_payer, "NiYfNbJXhHs9WvuP2PWR5RFR9VCjdGn69w")
 
     def test_balances_reconcile(self):
-        self.assertEqual(checks(self.led), {"fees": True, "balance NEO": True, "balance GAS": True})
+        self.assertEqual(checks(self.led), {"fees": True, "balance NEO": True, "balance GAS": True, "other tokens": True})
         self.assertEqual(self.led.opening, {NEO: 1, GAS: 2733331395})
         self.assertEqual(self.led.closing, {NEO: 1437, GAS: 2732724627})
         self.assertTrue(self.led.verified())
@@ -72,7 +79,7 @@ class TamperTests(unittest.TestCase):
             res = t[transfers_key(t)]
             res["received"] = [e for e in res["received"] if e["amount"] != "52965"]
         led = run(ACCEPT, edit)
-        self.assertEqual(checks(led), {"fees": True, "balance NEO": True, "balance GAS": False})
+        self.assertEqual(checks(led), {"fees": True, "balance NEO": True, "balance GAS": False, "other tokens": True})
         detail = [c.detail for c in led.checks if c.name == "balance GAS"][0]
         self.assertIn("difference 0.00052965", detail)
 
@@ -107,13 +114,173 @@ class TamperTests(unittest.TestCase):
             for k in [k for k in t if k.startswith('["invokefunctionhistoric"')]:
                 t[k] = {"__error__": "invokefunctionhistoric: Method not found", "code": -32601}
         led = run(ACCEPT, edit)
-        self.assertEqual(checks(led), {"fees": True, "balance NEO": None, "balance GAS": None})
+        self.assertEqual(checks(led), {"fees": True, "balance NEO": None, "balance GAS": None, "other tokens": None})
         self.assertTrue(led.ok())
         self.assertFalse(led.verified())
 
     def test_no_check(self):
         led = run(ACCEPT, check=False)
         self.assertEqual(checks(led), {"fees": True})
+
+
+NGASX = "0x90591dbfddd3c5a8e8fd0b5c8eb4a904e13a4c32"
+
+
+class OtherTokensTests(unittest.TestCase):
+    """A token that is missing from the transfer log altogether has no row, so only the node's balance list shows it."""
+
+    @staticmethod
+    def lose_ngasx(t):
+        for k, v in t.items():
+            if k.startswith('["getnep17transfers"'):
+                v["received"] = [e for e in v["received"] if e["assethash"] != NGASX]
+
+    def detail(self, led):
+        return [(c.ok, c.detail) for c in led.checks if c.name == "other tokens"][0]
+
+    def test_a_token_missing_from_the_log_fails(self):
+        led = run(FULL, self.lose_ngasx)
+        self.assertNotIn(NGASX, led.assets)
+        ok, text = self.detail(led)
+        self.assertIs(ok, False)
+        self.assertIn(f"no entry for {NGASX} last moved in block 13,839,237", text)
+        self.assertFalse(led.ok())
+
+    def test_it_also_fails_when_the_token_moved_again_later(self):
+        def edit(t):
+            self.lose_ngasx(t)
+            for b in t[f'["getnep17balances",["{ME}"]]']["balance"]:
+                if b["assethash"] == NGASX:
+                    b["lastupdatedblock"] = 15_500_000  # after the range: now only the historic balances can tell
+        ok, text = self.detail(run(FULL, edit))
+        self.assertIs(ok, False)
+        self.assertIn(f"{NGASX} went from 0 to 33000000000", text)
+
+    def test_a_missing_nft_collection_fails(self):
+        def edit(t):
+            t[f'["getnep11balances",["{ME}"]]'] = {"balance": [
+                {"assethash": "0x" + "ab" * 20, "tokens": [{"lastupdatedblock": 1}, {"lastupdatedblock": 15_200_000}]}]}
+        self.assertIs(self.detail(run(ACCEPT, edit))[0], False)
+
+    def test_tokens_that_only_claim_a_balance_are_named_and_do_not_fail(self):
+        ok, text = self.detail(run(ACCEPT))
+        self.assertIs(ok, True)
+        self.assertIn("ignored 2 that claim a balance even for an account nobody has", text)
+
+    def test_a_real_token_without_a_known_transfer_is_compared(self):
+        def edit(t):
+            self.lose_ngasx(t)
+            t[f'["getnep17balances",["{ME}"]]']["balance"][:] = [{"assethash": NGASX, "lastupdatedblock": 0}]
+            t[_key("invokefunctionhistoric", [15398900, NGASX, "balanceOf", [
+                {"type": "Hash160", "value": to_hash(L.NOBODY)}]])] = {
+                    "state": "HALT", "stack": [{"type": "Integer", "value": "0"}]}
+        ok, text = self.detail(run(FULL, edit))
+        self.assertIs(ok, False)
+        self.assertIn(f"{NGASX} went from 0 to 33000000000", text)
+
+    def test_a_cut_nft_list_is_not_a_pass(self):
+        def edit(n):
+            def f(t):
+                t[f'["getnep11balances",["{ME}"]]'] = {"balance": [
+                    {"assethash": "0x" + "ab" * 20, "tokens": [{"lastupdatedblock": 1}] * n}]}
+            return f
+        self.assertIs(self.detail(run(ACCEPT, edit(99)))[0], True)
+        ok, text = self.detail(run(ACCEPT, edit(100)))
+        self.assertIsNone(ok)
+        self.assertIn("it lists 100 NFTs", text)
+
+    def test_a_node_without_the_list_is_not_a_pass(self):
+        def edit(t):
+            t[f'["getnep17balances",["{ME}"]]'] = {"__error__": "getnep17balances: Method not found", "code": -32601}
+        led = run(ACCEPT, edit)
+        self.assertIsNone(self.detail(led)[0])
+        self.assertFalse(led.verified())
+
+
+class OddTokenTests(unittest.TestCase):
+    """What one token answers must not spoil the rest."""
+
+    @staticmethod
+    def answer(stack_item):
+        def edit(t):
+            for k, v in t.items():
+                if k.startswith('["invokefunctionhistoric",[15398900,"' + NGASX):
+                    v["stack"] = [stack_item]
+        return edit
+
+    def test_a_balance_that_is_not_a_number(self):
+        led = run(FULL, self.answer({"type": "Any", "value": None}))
+        c = checks(led)
+        self.assertIsNone(c["balance ngasx.com"])
+        self.assertTrue(c["balance NEO"] and c["balance GAS"])
+        self.assertIn("balanceOf gave Any, not a number", str(led.checks))
+
+    def test_a_balance_as_bytes_is_read_like_the_vm_reads_it(self):
+        raw = base64.b64encode((33_000_000_000).to_bytes(5, "little")).decode()
+        self.assertTrue(checks(run(FULL, self.answer({"type": "ByteString", "value": raw})))["balance ngasx.com"])
+
+    def test_amounts_without_decimals_are_not_a_pass(self):
+        for token in (NGASX, GAS):
+            with self.subTest(token):
+                def edit(t):
+                    t[f'["invokefunction",["{token}","decimals",[]]]'] = {"__error__": "invokefunction: timeout", "code": -32603}
+                led = run(FULL, edit)
+                self.assertEqual([c.name for c in led.checks if c.ok is None], [f"balance {token[:10]}"])
+                self.assertIn("smallest units", str(led.checks))
+                self.assertTrue(led.ok())
+
+    def test_a_token_that_calls_itself_gas_carries_its_contract(self):
+        for name in ("GAS", "gas", " GAS", "G\u200bAS", "G\u0410S", "\uff27\uff21\uff33", "neo", ""):
+            with self.subTest(name):
+                def edit(t):
+                    t[f'["invokefunction",["{NGASX}","symbol",[]]]']["stack"][0]["value"] = \
+                        base64.b64encode(name.encode()).decode()
+                led = run(FULL, edit)
+                self.assertEqual((led.assets[GAS].symbol, led.assets[NGASX].symbol), ("GAS", f"{name} {NGASX}"))
+                self.assertTrue(led.verified())
+
+
+class UnfinishedRangeTests(unittest.TestCase):
+    """The node's newest block lies before the end of the dates: fine while they last, not once they are over."""
+    END = parse_day("2026-11-28") - 1
+
+    def export(self, now, *extra):
+        t = tape(ACCEPT[0])
+        if now:
+            t['["now",[]]'] = now
+        done = run(ACCEPT)
+        span = (done.first_block, done.first_time, done.last_block, done.last_time, True)
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(L, "block_span", return_value=span):
+            name, js = os.path.join(d, "tape.json"), os.path.join(d, "out.json")
+            with open(name, "w", encoding="utf-8") as fh:
+                json.dump(t, fh)
+            code, out, err = run_cli("export", *ACCEPT[1:2], "--from", ACCEPT[2], "--to", ACCEPT[3], "--replay", name,
+                                     "--json", js, "-q", *extra)
+            with open(js, encoding="utf-8") as fh:
+                return code, out, err, json.load(fh)
+
+    def test_dates_that_are_over_are_not_a_pass(self):
+        code, out, err, js = self.export(self.END + 1)
+        self.assertEqual(code, 2)
+        self.assertIn("[skip] range: these dates are over, but this node's newest block is from 2026-11-27 23:59", out)
+        self.assertNotIn("balances reconcile", out)
+        self.assertNotIn("these dates are not over", out)
+        self.assertIn("has not all blocks of these dates", err)
+        self.assertTrue(js["range_is_over"])
+        self.assertEqual(self.export(self.END + 1, "--no-check")[0], 2)
+
+    def test_a_wallet_export_is_not_blamed_for_blocks_the_node_lacks(self):
+        code, out, _err, _js = self.export(self.END + 1, "--compare", os.path.join(FIX, "neon-1124-1127.csv"))
+        self.assertEqual(code, 2)
+        self.assertIn("[skip] compare: not done on this node (see range)", out)
+
+    def test_dates_that_last_are_marked_and_pass(self):
+        for now in (self.END, None):  # None: a recording from before 0.4.2 has no clock
+            with self.subTest(now):
+                code, out, _err, js = self.export(now)
+                self.assertEqual(code, 0)
+                self.assertIn("these dates are not over: complete up to 2026-11-27 23:59", out)
+                self.assertFalse(js["range_is_over"])
 
 
 class HistoryTests(unittest.TestCase):

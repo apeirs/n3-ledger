@@ -14,6 +14,8 @@ Sources, all public JSON-RPC:
 from __future__ import annotations
 
 import base64
+import re
+from collections import Counter
 from dataclasses import dataclass, field
 from typing import Any, Callable
 
@@ -24,9 +26,12 @@ from .timefind import block_span, day_range, when, windows
 NEO = "0xef4073a0f2b305a38ec4050e4d3d28bc40ea63f5"
 GAS = "0xd2a4cff31913016155e38e474a2c06d08be276cf"
 PAGE = 1000  # NeoGo's maximum page size for getnep17transfers / getnep11transfers
+NFT_LIST_MAX = 100  # NeoGo's default MaxNEP11Tokens: getnep11balances stops there, in no fixed contract order
+NOBODY = to_address("0x" + b"n3-ledger no account".hex())  # a contract that gives this account a balance invents them
 WINDOW_DAYS = 30
 
 LOG_CHECK = "transfer log"  # only there when a node's log cannot be trusted
+RANGE_CHECK = "range"  # only there when the node has no block in the range, or not all of them yet
 
 KINDS = ("transfer", "claim", "vote", "fee-only", "other")
 
@@ -41,6 +46,7 @@ class Asset:
     symbol: str
     decimals: int
     nep11: bool = False  # an NFT contract: amounts count tokens (or token fractions), each leg has a token id
+    known: bool = True  # False: the contract gave no usable symbol and decimals, so amounts are in smallest units
 
     def fmt(self, raw: int) -> str:
         return format_amount(raw, self.decimals)
@@ -94,6 +100,7 @@ class Ledger:
     closing: dict[str, int | None] = field(default_factory=dict)
     checks: list[Check] = field(default_factory=list)
     entries: int = 0  # raw transfer-log entries read
+    unfinished: bool = False  # the range ends in the future, so more may still happen in it
 
     def ok(self) -> bool:
         return all(c.ok is not False for c in self.checks)
@@ -144,11 +151,27 @@ def _asset_info(rpc: Any, hashes: list[str], nep11: set[str]) -> dict[str, Asset
         sym_r, dec_r = res[2 * i], res[2 * i + 1]
         try:
             sym = stack_value(sym_r["stack"][0]).decode("utf-8", "replace")
-            dec = int(stack_value(dec_r["stack"][0]))
+            dec = stack_value(dec_r["stack"][0])
+            if type(dec) is not int or not 0 <= dec <= 255:
+                raise ValueError("decimals is not a small Integer")
         except (TypeError, KeyError, IndexError, ValueError, AttributeError):
-            sym, dec = h[:10], 0
-        out[h] = Asset(h, sym, dec, h in nep11)
+            sym, dec = h[:10], None
+        out[h] = Asset(h, sym, dec or 0, h in nep11, dec is not None)
+    # Any contract may call itself "GAS". A symbol that is also NEO's, GAS's or another token's here, or that is not
+    # printable ASCII as NEP-17 asks (so it can look like another), gets the contract hash.
+    seen = Counter(a.symbol.upper() for a in out.values() if a.hash not in (NEO, GAS)) + Counter({"NEO": 1, "GAS": 1})
+    for a in [a for a in out.values() if a.hash not in (NEO, GAS)]:
+        if seen[a.symbol.upper()] > 1 or not re.fullmatch(r"[!-~]+", a.symbol):
+            a.symbol = f"{a.symbol} {a.hash}"
     return out
+
+
+def _integer(item: dict[str, Any]) -> int | None:
+    """A balance as the VM would read it (Integer, or up to 32 little-endian bytes); None if it is not a number."""
+    v = stack_value(item)
+    if type(v) is int:
+        return v
+    return int.from_bytes(v, "little", signed=True) if isinstance(v, bytes) and len(v) <= 32 else None
 
 
 def _balances(rpc: Any, height: int, address: str, assets: list[str], opening: bool) -> dict[str, int | str]:
@@ -176,7 +199,8 @@ def _balances(rpc: Any, height: int, address: str, assets: list[str], opening: b
             else:
                 out[a] = f"balanceOf faulted: {exc}"
         else:
-            out[a] = int(stack_value(r["stack"][0]))
+            n = _integer(r["stack"][0])
+            out[a] = f"balanceOf gave {r['stack'][0].get('type')}, not a number" if n is None else n
     return out
 
 
@@ -191,11 +215,16 @@ def build(rpc: Any, ref: str, start: str, end: str, check: bool = True,
     led = Ledger(address, lo_ms, hi_ms)
     me_b64 = b64e(address_to_le(address))
 
+    now = rpc.now_ms()  # before the newest block is asked for: that block may be older than the end, not the node late
     span = block_span(rpc, lo_ms, hi_ms)
     if span is None:
-        led.checks.append(Check("range", None, "no blocks in this date range"))
+        led.checks.append(Check(RANGE_CHECK, None, "no blocks in this date range"))
         return led
-    led.first_block, led.first_time, led.last_block, led.last_time = span
+    led.first_block, led.first_time, led.last_block, led.last_time, led.unfinished = span
+    if led.unfinished and now is not None and now > hi_ms:  # the dates are over, but this node has not got there yet
+        led.unfinished = False
+        led.checks.append(Check(RANGE_CHECK, None, f"these dates are over, but this node's newest block is from "
+                                f"{when(led.last_time)}: anything later is missing; try again or use another node"))
     progress(f"blocks {led.first_block:,}..{led.last_block:,} ({when(led.first_time)} .. {when(led.last_time)})")
 
     entries = fetch_transfers(rpc, address, led.first_time, led.last_time, progress)
@@ -323,6 +352,7 @@ def build(rpc: Any, ref: str, start: str, end: str, check: bool = True,
     led.assets = _asset_info(rpc, assets, {e["assethash"] for e in nfts})
     if check:
         reconcile(rpc, led, progress)
+        check_other_tokens(rpc, led, progress)
         check_owners(rpc, led, progress)
     check_log(rpc, led)
     return led
@@ -407,7 +437,10 @@ def reconcile(rpc: Any, led: Ledger, progress: Callable[[str], None] = lambda _m
             led.checks.append(Check(f"balance {asset.symbol}", None, f"not verifiable on this node ({why})"))
             continue
         moved = sum(r.net(a) for r in led.rows)
-        if o + moved == c:
+        if o + moved == c and not asset.known:
+            led.checks.append(Check(f"balance {asset.symbol}", None, "not verifiable on this node (the token gave no "
+                                    "symbol or decimals, so its amounts are in smallest units)"))
+        elif o + moved == c:
             led.checks.append(Check(f"balance {asset.symbol}", True,
                                     f"opening {asset.fmt(o)} {'+' if moved >= 0 else '-'} {asset.fmt(abs(moved))} "
                                     f"= closing {asset.fmt(c)}"))
@@ -427,6 +460,55 @@ def check_log(rpc: Any, led: Ledger) -> None:
             if c.ok:
                 c.ok, c.detail = None, "not verifiable on this node (see transfer log)"
         led.checks.append(Check(LOG_CHECK, None, "; ".join(gaps)))
+
+
+def check_other_tokens(rpc: Any, led: Ledger, progress: Callable[[str], None] = lambda _m: None) -> None:
+    """A token the transfer log never mentions has no row and so no balance check. The node's balance list names every
+    token the account holds today and the block it last moved in: none of the others may have moved in the range. A
+    token the account no longer holds, or that came and left within the range and moved again later, is not found."""
+    name = "other tokens"
+    moved: dict[str, int] = {}  # contract -> block of its last transfer for this account, 0 = the node knows of none
+    nfts = 0
+    try:
+        for method in ("getnep17balances", "getnep11balances"):
+            for b in rpc.call(method, [led.address]).get("balance") or []:
+                blocks = [int(x.get("lastupdatedblock") or 0) for x in b.get("tokens") or [b]]
+                nfts += len(b.get("tokens") or [])
+                moved[b["assethash"].lower()] = max(blocks)
+    except RpcError as exc:
+        led.checks.append(Check(name, None, f"not verifiable on this node ({exc})"))
+        return
+    others = sorted(set(moved) - set(led.assets))
+    lost = [f"{a} last moved in block {moved[a]:,}, inside these dates" for a in others
+            if moved[a] and led.first_block <= moved[a] <= led.last_block]
+    unknown = []
+    silent = [a for a in others if not moved[a]]  # held, but the node knows no transfer: fake tokens do that
+    if silent:
+        progress(f"checking {len(silent)} token(s) without a known transfer")
+        nobody = _balances(rpc, led.last_block, NOBODY, silent, opening=True)
+        unknown = [f"{a}: {nobody[a]}" for a in silent if isinstance(nobody[a], str)]
+        silent = [a for a in silent if nobody[a]]
+    # Of the rest that moved later or silently, what the account held at both ends of the range is on chain.
+    later = [a for a in others if a not in silent and not 0 < moved[a] <= led.last_block]
+    if later:
+        progress(f"checking {len(later)} other token(s) at blocks {led.first_block - 1:,} and {led.last_block:,}")
+        before = _balances(rpc, led.first_block - 1, led.address, later, opening=True)
+        after = _balances(rpc, led.last_block, led.address, later, opening=True)  # not deployed yet = held nothing
+        for a in later:
+            if isinstance(before[a], str) or isinstance(after[a], str):
+                unknown.append(f"{a}: {before[a] if isinstance(before[a], str) else after[a]}")
+            elif before[a] != after[a]:
+                lost.append(f"{a} went from {before[a]} to {after[a]} (smallest units)")
+    if nfts >= NFT_LIST_MAX:
+        unknown.append(f"it lists {nfts} NFTs and NeoGo stops at {NFT_LIST_MAX}, so there may be more")
+    if lost:
+        led.checks.append(Check(name, False, "the transfer log has no entry for " + "; ".join(lost)))
+    elif unknown:
+        led.checks.append(Check(name, None, f"not verifiable on this node ({unknown[0]})"))
+    else:
+        led.checks.append(Check(name, True, f"{len(others) - len(silent)} more held today, none found to have moved in these dates" + (
+            f"; ignored {len(silent)} that claim a balance even for an account nobody has, as fake tokens do: "
+            + ", ".join(silent) if silent else "")))
 
 
 def check_owners(rpc: Any, led: Ledger, progress: Callable[[str], None] = lambda _m: None) -> None:

@@ -1,16 +1,22 @@
 import unittest
 
-from n3ledger.timefind import DAY_MS, day_range, parse_day, windows
+from n3ledger.timefind import DAY_MS, block_span, day_range, parse_day, windows
 
 
 class TimeTests(unittest.TestCase):
+    def test_an_end_time_covers_its_whole_second(self):
+        # TestNet block 21,828,466 has time 1797175577121, shown as 15:26:17Z: --to with that time must include it
+        lo, hi = day_range("2026-12-13T15:19:21Z", "2026-12-13T15:26:17Z")
+        self.assertTrue(lo <= 1797175577121 <= hi)
+        self.assertEqual(day_range("2026-12-13", "2026-12-13T15:26:17.100Z")[1], 1797175577100)
+
     def test_to_is_inclusive_whole_day(self):
         lo, hi = day_range("2026-11-24", "2026-11-27")
         self.assertEqual(lo, parse_day("2026-11-24"))
         self.assertEqual(hi, parse_day("2026-11-28") - 1)
 
     def test_times_are_utc_and_exact(self):
-        self.assertEqual(day_range("2026-12-01T00:00Z", "2026-12-01T01:00Z")[1] - parse_day("2026-12-01"), 3_600_000)
+        self.assertEqual(day_range("2026-12-01T00:00Z", "2026-12-01T01:00Z")[1] - parse_day("2026-12-01"), 3_600_999)
 
     def test_bad_input(self):
         with self.assertRaises(ValueError):
@@ -27,6 +33,17 @@ class TimeTests(unittest.TestCase):
             self.assertEqual(c, b + 1)
         self.assertTrue(all(b - a < 30 * DAY_MS for a, b in ws))
         self.assertEqual(len(ws), 13)  # 365 days
+
+    def test_a_range_past_the_newest_block_is_unfinished(self):
+        class Chain:  # blocks 0..100, one per second
+            def call(self, _method, _params=()):
+                return 101
+
+            def batch(self, reqs, lane=0):
+                return [{"time": 1000 * p[0]} for _m, p in reqs]
+        self.assertEqual(block_span(Chain(), 10_000, 50_500), (10, 10_000, 50, 50_000, False))
+        self.assertEqual(block_span(Chain(), 10_000, 100_000), (10, 10_000, 100, 100_000, False))
+        self.assertEqual(block_span(Chain(), 10_000, 100_001), (10, 10_000, 100, 100_000, True))
 
     def test_short_range_is_one_window(self):
         lo, hi = day_range("2026-11-24", "2026-11-27")
