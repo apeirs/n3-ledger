@@ -355,7 +355,7 @@ neo-cli 3.10.2 answered `getnep11transfers` for `NiD9ny9t…` (no NFTs), and has
 `ownerOf` check either.
 
 neo-cli 3.11.6 (`seed1.neo.org:10332`, 2026-12-24) also refuses JSON-RPC batches of more than 10 requests. Versions up to
-0.4.0 stop there with `batch refused`; since 0.5.0 the batch is sent again in the size the node names, and the run
+0.4.0 stop there with `batch refused`; since 0.4.1 the batch is sent again in the size the node names, and the run
 above ends as on neo-cli 3.10.2: `[FAIL] fees`, balances `[skip]`, exit 1.
 
 So on neo-cli the run never claims a reconciled ledger: it exits 1 or 2. `tests/fixtures/csharp-1124-1127.json`
