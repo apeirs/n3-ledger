@@ -1,6 +1,9 @@
+import base64
 import csv
 import json
 import os
+import subprocess
+import sys
 import tempfile
 import unittest
 
@@ -91,7 +94,7 @@ class CliTests(unittest.TestCase):
         code, out, err = run_cli(*args)
         self.assertEqual(code, 2)
         self.assertIn("[skip] balance NEO", out)
-        self.assertIn("could not be verified", err)
+        self.assertIn("not everything could be verified", err)
         self.assertEqual(run_cli(*args, "--no-check")[0], 0)
 
     def test_bad_address_exits_2(self):
@@ -99,6 +102,39 @@ class CliTests(unittest.TestCase):
                                   "--replay", os.path.join(FIX, ACCEPT[0]))
         self.assertEqual(code, 2)
         self.assertIn("error:", err)
+
+    def test_a_file_that_cannot_be_written_is_an_error_not_a_failed_check(self):
+        for option in ("--csv", "--events", "--json"):
+            with self.subTest(option):
+                code, _out, err = export(ACCEPT, option, self.path(os.path.join("no such directory", "a.csv")))
+                self.assertEqual(code, 2)
+                self.assertIn("error:", err)
+
+    def test_odd_file_names_and_line_endings(self):
+        name = "My ledger, März (1).2025 €.csv"
+        code, _out, _err = export(ACCEPT, "--csv", self.path(name), "--events", self.path("e " + name), "--no-check")
+        self.assertEqual(code, 0)
+        self.assertEqual(sorted(os.listdir(self.tmp.name)),
+                         sorted([name, name + ".checks.txt", "e " + name, "e " + name + ".checks.txt"]))
+        for n in (name, "e " + name):
+            with open(self.path(n), "rb") as fh:
+                data = fh.read()
+            self.assertEqual((data.count(b"\r\n"), data.count(b"\r")), (data.count(b"\n"),) * 2)
+            with open(self.path(n + ".checks.txt"), encoding="utf-8") as fh:
+                self.assertTrue(fh.read().startswith(n + ": "))
+
+    def test_a_symbol_that_the_output_cannot_show(self):
+        """Output sent to a file or a pipe on Windows is cp1252, and a token chooses its own symbol."""
+        t = tape(FULL[0])
+        t['["invokefunction",["0x90591dbfddd3c5a8e8fd0b5c8eb4a904e13a4c32","symbol",[]]]']["stack"][0]["value"] = \
+            base64.b64encode("猫".encode()).decode()
+        with open(self.path("t.json"), "w", encoding="utf-8") as fh:
+            json.dump(t, fh)
+        env = dict(os.environ, PYTHONIOENCODING="cp1252", PYTHONPATH=os.path.join(FIX, "..", "..", "src"))
+        res = subprocess.run([sys.executable, "-m", "n3ledger", "export", ME, "--from", FULL[2], "--to", FULL[3], "--replay",
+                              self.path("t.json"), "-q"], capture_output=True, env=env, timeout=60)
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertIn(b"balances reconcile", res.stdout)
 
     def test_version(self):
         with self.assertRaises(SystemExit):

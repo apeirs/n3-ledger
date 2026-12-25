@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import csv
+import io
 import json
 import os
 import sys
@@ -293,7 +294,11 @@ def cmd_export(args: argparse.Namespace) -> int:
             return EXIT_ERROR
     for path, write in ((args.csv, write_csv), (args.events, write_events_csv)):
         if path:
-            write(led, path)
+            try:
+                write(led, path)
+            except OSError as exc:
+                _stderr(f"error: could not write {path}: {exc}")
+                return EXIT_ERROR
             progress(f"wrote {path}")
             try:
                 note = write_note(led, path)
@@ -303,9 +308,13 @@ def cmd_export(args: argparse.Namespace) -> int:
                 if note:
                     progress(f"wrote {note}: the result of the checks, keep it with {path}")
     if args.json:
-        with open(args.json, "w", encoding="utf-8") as fh:
-            json.dump(ledger_dict(led, cmp), fh, indent=1)
-            fh.write("\n")
+        try:
+            with open(args.json, "w", encoding="utf-8") as fh:
+                json.dump(ledger_dict(led, cmp), fh, indent=1)
+                fh.write("\n")
+        except OSError as exc:
+            _stderr(f"error: could not write {args.json}: {exc}")
+            return EXIT_ERROR
         progress(f"wrote {args.json}")
     print_ledger(led, cmp=cmp)
     if cmp and (cmp.diffs or cmp.fee_diffs):
@@ -318,7 +327,7 @@ def cmd_export(args: argparse.Namespace) -> int:
     if (gaps or not args.no_check) and not led.verified():
         _stderr("warning: " + ("this node's transfer log can miss transfers" if LOG_CHECK in gaps
                                else "this node has not all blocks of these dates" if gaps
-                               else "some balances could not be verified on this node") + " (see [skip] above)")
+                               else "not everything could be verified on this node") + " (see [skip] above)")
         return EXIT_ERROR
     return EXIT_OK
 
@@ -348,6 +357,8 @@ def main(argv: list[str] | None = None) -> int:
     ex.add_argument("--record", help=argparse.SUPPRESS)  # save every RPC answer as a test fixture
     ex.add_argument("--replay", help=argparse.SUPPRESS)  # answer from a recorded fixture, offline
     args = ap.parse_args(argv)
+    if isinstance(sys.stdout, io.TextIOWrapper):  # a token symbol that this output cannot show must not end the run
+        sys.stdout.reconfigure(errors="backslashreplace")
     try:
         return cmd_export(args)
     except KeyboardInterrupt:

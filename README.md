@@ -3,8 +3,8 @@
 One Neo N3 account's token history (NEP-17 tokens and NEP-11 NFTs) for a date range, one row per transaction: what
 moved, which NFT token ids, how much GAS was claimed, the fee this account actually paid and who paid it, and which
 rows were votes or claims. Then it checks the result against the chain: opening balance + every row = closing
-balance, per asset, and every NFT token id that moved in the range is owned at the end if its last move was in,
-and not owned if it was out, or the run fails with exit code 1. It also fails when the account holds a token today that
+balance, per asset, and every token id of an indivisible NFT that moved in the range is owned at the end if its last
+move was in, and not owned if it was out, or the run fails with exit code 1. It also fails when the account holds a token today that
 moved in the range but is missing from the node's transfer log; a missing token that is no longer held is not noticed
 ([Limits](#limits)). It needs a NeoGo node (the default public nodes are); see
 [Requirements and limitations](#requirements-and-limitations).
@@ -13,6 +13,8 @@ moved in the range but is missing from the node's transfer log; a missing token 
 pip install git+https://github.com/apeirs/n3-ledger
 n3-ledger export NiD9ny9tc3e7BQMtbwexKbGK7caxMQ7v3p --from 2025-01-01 --to 2025-12-31 --csv 2025.csv
 ```
+
+If `pip` refuses with `externally-managed-environment` (Debian, Arch, Homebrew), use `pipx install` with the same address.
 
 No Python? The [browser version](#in-the-browser) writes the same two CSV files.
 
@@ -26,6 +28,7 @@ not as a replacement for Neon Wallet or an explorer.
 `web/` is the same ledger as a static page: enter an address and dates, read the totals and events, download the CSV.
 The browser asks public nodes directly: COZ's for MainNet, NSPCC's for TestNet. There is no server in between, no
 wallet connection and no third-party code, and the page's content security policy lets it connect to those nodes only.
+To run it, in a clone of this repository:
 
 ```
 python3 -m http.server --directory web 8000    # then open http://localhost:8000
@@ -253,7 +256,7 @@ n3-ledger Ndr9zZP9R2bzHN62skQMEpQufLYuGXBucV  2024-10-14 00:00:00Z .. 2024-10-21
   [ok  ] balance N3: opening 535 - 1 = closing 534
   [skip] other tokens: not verifiable on this node (it lists 100 NFTs and NeoGo stops at 100, so there may be more)
   [ok  ] nft owners: ownerOf after block 6,223,215 for all 34 token id(s) moved: 19 received are held, 11 sent are not, 4 moved more than once: GHOST #4e26 (in, out) not held; GHOST #6126 (in, out) not held; GHOST #ff21 (in, out) not held; N3 #4f20233134323020436f6d706f736162696c697479 (out, in) held
-warning: some balances could not be verified on this node (see [skip] above)
+warning: not everything could be verified on this node (see [skip] above)
 $ grep 0xd00d31616f nft.csv
 6182232,2024-10-14 06:43:25Z,0xd00d31616f7ef07561d79e2e0428c600e7c912ca6fdd8362f42a13fd1ae657ce,RECEIVED,NM6WK4xbVWGYCjzEUxLmQeJVVoKpzaqBxb,Ndr9zZP9R2bzHN62skQMEpQufLYuGXBucV,1,GHOST,0,NM6WK4xbVWGYCjzEUxLmQeJVVoKpzaqBxb,,a625
 6182232,2024-10-14 06:43:25Z,0xd00d31616f7ef07561d79e2e0428c600e7c912ca6fdd8362f42a13fd1ae657ce,RECEIVED,NM6WK4xbVWGYCjzEUxLmQeJVVoKpzaqBxb,Ndr9zZP9R2bzHN62skQMEpQufLYuGXBucV,1,GHOST,0,NM6WK4xbVWGYCjzEUxLmQeJVVoKpzaqBxb,,a525
@@ -308,8 +311,9 @@ A difference found by `--compare` is not in it, because that is about the wallet
 
 - **nft owners**: for every token id of an indivisible NFT (0 decimals) that the range moved, including ones that
   moved more than once, `ownerOf` after the last block agrees with its last move: held if in, not held if out.
-  Within one block, a token that moved both in and out is taken to have come in first. Divisible NFTs are covered
-  by the balance check only.
+  Within one block, a token that moved both in and out is taken to have come in first. One id of a divisible
+  NFT (or of one that gives no usable symbol or decimals) can have several owners, so when such an id moved, this
+  check is `[skip]` and the run exits 2: only the total per contract is checked, by the balance check.
 
 - **transfer log**: only shown when the node says it runs with `SaveInvocations`, is NeoGo 0.108 to 0.111 (which has
   that setting but does not report it), or does not say what it runs: its log may miss transfers, so every check that
@@ -325,7 +329,7 @@ A difference found by `--compare` is not in it, because that is about the wallet
 
 Exit code 0: every check that ran passed, for the tokens listed; [Limits](#limits) names the missing transfers it can't
 notice. 1: a check failed; do not use the export as it is.
-2: an error, or some balances could not be checked on this node (the report says which; `--no-check` skips it).
+2: an error, or not everything could be checked on this node (the report says what; `--no-check` skips it).
 
 ## How it works
 
@@ -424,9 +428,11 @@ holds the recorded neo-cli answers.
 
 ## Development
 
+In a clone of this repository:
+
 ```
-PYTHONPATH=src:tests python -m unittest discover -s tests -t . -v      # offline, recorded mainnet fixtures
-N3_LIVE=1 PYTHONPATH=src:tests python -m unittest tests.test_live -v   # against public mainnet RPC
+PYTHONPATH=src:tests python3 -m unittest discover -s tests -t . -v      # offline, recorded mainnet fixtures
+N3_LIVE=1 PYTHONPATH=src:tests python3 -m unittest tests.test_live -v   # against public mainnet RPC
 node tests/browser_check.js     # the page in a real browser against the command line; needs Playwright, see its first lines
 ```
 
