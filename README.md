@@ -11,7 +11,7 @@ moved in the range but is missing from the node's transfer log; a missing token 
 
 ```
 pip install git+https://github.com/apeirs/n3-ledger
-n3-ledger export NiD9ny9tc3e7BQMtbwexKbGK7caxMQ7v3p --from 2025-01-01 --to 2025-12-31 --csv 2025.csv
+n3-ledger export NiD9ny9tc3e7BQMtbwexKbGK7caxMQ7v3p --from 2026-01-01 --to 2026-12-11 --csv 2026.csv
 ```
 
 Public RPC only. No keys, no indexer, no dependencies beyond the Python standard library (3.10+).
@@ -159,7 +159,8 @@ dates: every NEP-17 transaction and token is compared with the chain, as the cha
 aside). The run fails with exit code 1 if anything is missing, extra or different.
 
 Neon Wallet's export of this account for 2026, fetched on 2026-12-12 from the endpoint the wallet uses
-(`api.coz.io/api/v2/unified/activity-history-csv`):
+(`api.coz.io/api/v2/unified/activity-history-csv`), is in this repository as
+[`tests/fixtures/neon-0101-1211.csv`](tests/fixtures/neon-0101-1211.csv); below it is saved as `neon-2026.csv`:
 
 ```
 $ n3-ledger export NiD9ny9tc3e7BQMtbwexKbGK7caxMQ7v3p --from 2026-01-01 --to 2026-12-11 -q --compare neon-2026.csv
