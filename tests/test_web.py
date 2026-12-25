@@ -398,6 +398,19 @@ class PageRuns(unittest.TestCase):
                      "came and left within these dates and moved again later", "transfers of a listed token that cancel out"):
             self.assertIn(said, note)
 
+    def test_ids_of_divisible_nfts_are_not_reported_as_checked(self):
+        t = tape(GHOSTMARKET_CASE[0])
+        for k, v in t.items():
+            if k.startswith('["invokefunction",') and '"decimals"' in k and '"0x577a51f7' in k:
+                v["stack"][0]["value"] = "2"
+            if k.startswith('["getnep11balances"'):
+                v["balance"] = v["balance"][:1]  # this account holds more than a node lists, which is a skip by itself
+                v["balance"][0]["tokens"] = v["balance"][0]["tokens"][:1]
+        js = self.page(t, *GHOSTMARKET_CASE[1:])
+        self.assertIn("not checked nft owners", str(js["checks"]))
+        self.assertEqual(js["color"], "warn")
+        self.assertEqual([n.endswith("-unverified.csv") for n in js["files"]], [True, True])
+
     def test_a_node_that_is_behind(self):
         chain = QuietChain()
         chain.now = parse_day("2026-12-24")

@@ -514,20 +514,24 @@ def check_other_tokens(rpc: Any, led: Ledger, progress: Callable[[str], None] = 
 def check_owners(rpc: Any, led: Ledger, progress: Callable[[str], None] = lambda _m: None) -> None:
     """Every token id of an indivisible NFT that the range moved must, after the last block, be owned by the
     account if its last move was in, and not owned if its last move was out (a token that left and came back is
-    held, one that came and left again is not). The balance check counts tokens; this checks which ones."""
+    held, one that came and left again is not). The balance check counts tokens; this checks which ones. An id of a
+    divisible NFT can have several owners, so those are named as not checked."""
     moves: dict[tuple[str, str], list[int]] = {}  # (contract, token id) -> directions in chain order, +1 in, -1 out
     legs = [(r.block, v < 0, a, tid, v) for r in led.rows for a, v, _c, tid in r.legs
-            if tid and led.assets[a].nep11 and led.assets[a].decimals == 0]
+            if tid and led.assets[a].nep11]
+    whole = {a for a, x in led.assets.items() if x.known and x.decimals == 0}
+    unchecked = sorted({led.assets[a].symbol for _b, _out, a, _t, _v in legs if a not in whole})
     for _b, _out, a, tid, v in sorted(legs, key=lambda x: x[:2]):  # within one block, an id in and out: in first
-        moves.setdefault((a, tid), []).append(1 if v > 0 else -1)
+        if a in whole:
+            moves.setdefault((a, tid), []).append(1 if v > 0 else -1)
     ids = sorted(moves)
-    if not ids:
+    if not legs:
         return
     progress(f"checking the owner of {len(ids)} NFT token id(s) at block {led.last_block:,}")
     try:
         res = rpc.batch([("invokefunctionhistoric", [led.last_block, a, "ownerOf",
                                                      [{"type": "ByteArray", "value": b64e(bytes.fromhex(t))}]])
-                         for a, t in ids])
+                         for a, t in ids]) if ids else []
     except RpcError as exc:
         res = [exc] * len(ids)
     me = to_hash(led.address)
@@ -554,6 +558,9 @@ def check_owners(rpc: Any, led: Ledger, progress: Callable[[str], None] = lambda
         led.checks.append(Check("nft owners", False, "; ".join(bad)))
     elif skipped:
         led.checks.append(Check("nft owners", None, "not verifiable on this node (" + skipped[0] + ")"))
+    elif unchecked:
+        led.checks.append(Check("nft owners", None, f"the token ids of {', '.join(unchecked)} are not checked, only the "
+                                                    "total per contract: this check is for NFTs with 0 decimals"))
     else:
         led.checks.append(Check("nft owners", True, f"ownerOf after block {led.last_block:,} for all {len(ids)} "
                                                     f"token id(s) moved: {n_in} received are held, {n_out} sent "

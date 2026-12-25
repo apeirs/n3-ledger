@@ -14,6 +14,7 @@ from n3ledger.compare import compare
 from n3ledger.ledger import build, events
 
 GHOST = "0x577a51f7d39162c9de1db12a6b319c848e4c54e5"  # GhostMarket.NFT
+DECIMALS = f'["invokefunction",["{GHOST}","decimals",[]]]'
 LISTING = "0xd00d31616f7ef07561d79e2e0428c600e7c912ca6fdd8362f42a13fd1ae657ce"  # 2 GHOST listed (escrowed)
 NEON = os.path.join(FIX, "neon-ghostmarket-1014-1021.csv")
 OWNER_4E26 = ('["invokefunctionhistoric",[6223215,"0x577a51f7d39162c9de1db12a6b319c848e4c54e5","ownerOf",'
@@ -25,6 +26,13 @@ def nep11_key(t):
     keys = [k for k in t if k.startswith('["getnep11transfers"')]
     assert len(keys) == 1, keys
     return keys[0]
+
+
+def swap_ids(t):
+    res = t[nep11_key(t)]
+    got = next(e for e in res["received"] if e["tokenid"] == "a625")
+    gone = next(e for e in res["sent"] if e["assethash"] == GHOST and e["tokenid"] == "4521")
+    got["tokenid"], gone["tokenid"] = gone["tokenid"], got["tokenid"]
 
 
 def run(edit=None):
@@ -68,12 +76,7 @@ class Nep11Tests(unittest.TestCase):
 
     def test_wrong_token_id_fails_owner_check(self):
         # swap the ids of one GHOST received and one sent: counts (and the balance check) stay right, ids do not
-        def edit(t):
-            res = t[nep11_key(t)]
-            got = next(e for e in res["received"] if e["tokenid"] == "a625")
-            gone = next(e for e in res["sent"] if e["assethash"] == GHOST and e["tokenid"] == "4521")
-            got["tokenid"], gone["tokenid"] = gone["tokenid"], got["tokenid"]
-        led = run(edit)
+        led = run(swap_ids)
         c = checks(led)
         self.assertTrue(c["balance GHOST"])
         self.assertFalse(c["nft owners"])
@@ -95,6 +98,32 @@ class Nep11Tests(unittest.TestCase):
         self.assertFalse(checks(led)["nft owners"])
         self.assertIn("GHOST #4e26 (in, out) should be gone", detail)
         self.assertFalse(led.ok())
+
+    def test_ids_of_divisible_nfts_are_not_reported_as_checked(self):
+        # with decimals, one id can have several owners, so ownerOf cannot tell: the log below swaps two ids and only
+        # the total per contract is right
+        def edit(t):
+            swap_ids(t)
+            t[DECIMALS]["stack"][0]["value"] = "2"
+        led = run(edit)
+        c = checks(led)
+        self.assertTrue(c["balance GHOST"])
+        self.assertIsNone(c["nft owners"])
+        self.assertFalse(led.verified())
+        self.assertIn("GHOST", next(x.detail for x in led.checks if x.name == "nft owners"))
+
+    def test_ids_of_an_nft_without_decimals_are_not_reported_as_checked(self):
+        def edit(t):
+            t[DECIMALS] = {"state": "FAULT", "stack": [], "exception": "x"}
+        self.assertIsNone(checks(run(edit))["nft owners"])
+
+    def test_a_wrong_id_still_fails_beside_a_divisible_nft(self):
+        def edit(t):
+            swap_ids(t)
+            key = next(k for k in t if k.startswith('["invokefunction",') and '"decimals"' in k and GHOST not in k
+                       and any(f'"{e["assethash"]}"' in k for e in t[nep11_key(t)]["received"]))
+            t[key]["stack"][0]["value"] = "2"
+        self.assertFalse(checks(run(edit))["nft owners"])
 
     def test_neon_export_nft_lines_compared(self):
         led = run()

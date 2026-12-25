@@ -539,10 +539,12 @@ async function checkOtherTokens(rpc, led, myHash, check, progress) { // tokens h
 }
 
 async function checkOwners(rpc, led, myHash, check, progress) { // each NFT id moved is where its last move says
-  const legs = [];
+  const legs = [], unchecked = new Set(); // unchecked: an id of a divisible NFT can have several owners
   for (const r of led.rows) for (const [a, v, , t] of r.legs) {
     const asset = led.assets.get(a);
-    if (t && asset.nep11 && asset.decimals === 0) legs.push([r.block, v < 0n ? 1 : 0, a, t]);
+    if (!t || !asset.nep11) continue;
+    if (asset.known && asset.decimals === 0) legs.push([r.block, v < 0n ? 1 : 0, a, t]);
+    else unchecked.add(asset.symbol);
   }
   legs.sort((x, y) => x[0] - y[0] || x[1] - y[1]); // within one block, an id in and out: in first
   const moves = new Map();
@@ -552,7 +554,7 @@ async function checkOwners(rpc, led, myHash, check, progress) { // each NFT id m
     moves.get(k).push(out ? -1 : 1);
   }
   const ids = [...moves.keys()].sort(cmp).map((k) => [...k.split(" "), moves.get(k)]);
-  if (!ids.length) return;
+  if (!ids.length && !unchecked.size) return;
   progress(`checking the owner of ${ids.length} NFT token id(s)`);
   let res;
   try {
@@ -580,6 +582,8 @@ async function checkOwners(rpc, led, myHash, check, progress) { // each NFT id m
   const once = (d) => ids.filter(([, , m]) => m.length === 1 && m[0] === d).length;
   if (bad.length) check("nft owners", false, bad.join("; "));
   else if (skipped.length) check("nft owners", null, `not verifiable on this node (${skipped[0]})`);
+  else if (unchecked.size) check("nft owners", null, `the token ids of ${[...unchecked].sort(cmp).join(", ")} are not checked, only the ` +
+    "total per contract: this check is for NFTs with 0 decimals");
   else check("nft owners", true, `ownerOf after block ${at} for all ${ids.length} token id(s) moved: ${once(1)} received are ` +
     `held, ${once(-1)} sent are not` + (trips.length ? `, ${trips.length} moved more than once: ${trips.join("; ")}` : ""));
 }
