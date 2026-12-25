@@ -11,7 +11,7 @@ moved in the range but is missing from the node's transfer log; a missing token 
 
 ```
 pip install git+https://github.com/apeirs/n3-ledger
-n3-ledger export NiD9ny9tc3e7BQMtbwexKbGK7caxMQ7v3p --from 2025-01-01 --to 2025-12-31 --csv 2025.csv
+n3-ledger export NiD9ny9tc3e7BQMtbwexKbGK7caxMQ7v3p --from 2026-01-01 --to 2026-12-11 --csv 2026.csv
 ```
 
 If `pip` refuses with `externally-managed-environment` (Debian, Arch, Homebrew), use `pipx install` with the same address.
