@@ -2,7 +2,8 @@
 //   node page_run.js TAPE.json ADDRESS FROM TO [OPTIONS as JSON] -> what the page shows and saves, as JSON on stdout
 // The nodes are a recorded tape. Options: {"fail": "http" | "html" | "offline" | "odd", "from": METHOD} makes every node
 // fail from the first request for METHOD on; {"dead": HOST} makes one node fail always; {"change": ADDRESS} types another
-// address while the run is going; {"press": ID} presses that button after the run.
+// address while the run is going; {"press": ID} presses that button after the run; {"insecure": true} leaves out what a
+// browser leaves out on a page from plain http.
 "use strict";
 const fs = require("fs"), path = require("path"), WEB = path.join(__dirname, "..", "web");
 const [tapePath, address, from, to, options] = process.argv.slice(2);
@@ -55,6 +56,7 @@ globalThis.fetch = async (url, { body }) => {
   return new Response(JSON.stringify(Array.isArray(req) ? out : out[0]));
 };
 
+if (opt.insecure) Object.defineProperty(globalThis, "crypto", { value: {} });
 require(path.join(WEB, "ledger.js"));
 require(path.join(WEB, "app.js"));
 Object.assign(ids.address, { value: address });

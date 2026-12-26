@@ -7,8 +7,11 @@ import unittest
 
 from helpers import ACCEPT, FIX, FULL, ME, replay, run_cli, tape, transfers_key
 
+from test_web import QuietChain
+
 from n3ledger import cli
 from n3ledger.ledger import build
+from n3ledger.rpc import RecordingRpc
 
 
 def wrong_amount(t):
@@ -127,6 +130,21 @@ class Notes(unittest.TestCase):
         open(self.path("a.csv"), "w").close()
         with open(cli.write_note(led, self.path("a.csv")), encoding="utf-8") as fh:
             self.assertIn("\nThese dates were not over: complete at most up to 2026-11-27 ", fh.read())
+
+    def test_dates_that_are_not_over_get_a_note_and_exit_0(self):
+        rec = RecordingRpc(QuietChain())
+        build(rec, ME, "2026-12-01", "2026-12-23")
+        build(rec, ME, "2026-12-01", "2026-12-21")
+        rec.save(self.path("tape.json"))
+        for end, note in (("2026-12-23", True), ("2026-12-21", False)):
+            with self.subTest(end):
+                csv = self.path(end + ".csv")
+                code, _out, err = run_cli("export", ME, "--from", "2026-12-01", "--to", end, "--replay", self.path("tape.json"),
+                                          "--csv", csv)
+                self.assertEqual((code, os.path.exists(csv + ".checks.txt"), "checks.txt" in err), (0, note, note))
+                if note:
+                    self.assertIn("\nChecked: ", self.note(end + ".csv"))
+                    self.assertIn("\nThese dates were not over: complete at most up to 2026-12-22 13:00:00Z.\n", self.note(end + ".csv"))
 
     def test_a_note_that_cannot_be_written_is_said_and_the_run_goes_on(self):
         os.mkdir(self.path("a.csv.checks.txt"))

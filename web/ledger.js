@@ -412,7 +412,7 @@ async function build(rpc, ref, start, end, progress = () => {}) {
     const r = rows.get(own[i]);
     const ex = (log.executions || []).filter((x) => x.trigger === "Application");
     r.vmstate = ex.length ? ex[0].vmstate : null;
-    for (const x of ex) for (const n of x.notifications || []) {
+    for (const x of ex) for (const n of (x.vmstate === "HALT" && x.notifications) || []) {
       const st = (n.state && n.state.value) || [];
       if (n.contract !== NEO || n.eventname !== "Vote" || !st.length || st[0].value !== meB64) continue;
       r.kind = "vote";
@@ -549,19 +549,23 @@ async function checkOwners(rpc, led, myHash, check, progress) { // each NFT id m
   const legs = [], unchecked = new Set(); // unchecked: an id of a divisible NFT can have several owners
   for (const r of led.rows) for (const [a, v, , t] of r.legs) {
     const asset = led.assets.get(a);
-    if (!t || !asset.nep11) continue;
+    if (!t || !v || !asset.nep11) continue;
     if (asset.known && asset.decimals === 0) legs.push([r.block, v < 0n ? 1 : 0, a, t]);
     else unchecked.add(asset.symbol);
   }
   legs.sort((x, y) => x[0] - y[0] || x[1] - y[1]); // within one block, an id in and out: in first
-  const moves = new Map();
-  for (const [, out, a, t] of legs) {
+  const moves = new Map(), ends = new Map(); // ends: per block, ins minus outs; 0 means it ended as it began
+  for (const [b, out, a, t] of legs) {
     const k = a + " " + t;
-    if (!moves.has(k)) moves.set(k, []);
+    if (!moves.has(k)) { moves.set(k, []); ends.set(k, new Map()); }
     moves.get(k).push(out ? -1 : 1);
+    ends.get(k).set(b, (ends.get(k).get(b) || 0) + (out ? -1 : 1));
   }
-  const ids = [...moves.keys()].sort(cmp).map((k) => [...k.split(" "), moves.get(k)]);
-  if (!ids.length && !unchecked.size) return;
+  // The last block that changed who holds the id: 1 in, -1 out; undefined when it only came and left within single blocks.
+  const last = (k) => [...ends.get(k).values()].filter((n) => n).pop();
+  const all = [...moves.keys()].sort(cmp), ids = all.filter(last).map((k) => [...k.split(" "), moves.get(k), last(k)]);
+  const left = all.filter((k) => !last(k)).map((k) => `${led.assets.get(k.split(" ")[0]).symbol} #${k.split(" ")[1]}`);
+  if (!all.length && !unchecked.size) return;
   progress(`checking the owner of ${ids.length} NFT token id(s)`);
   let res;
   try {
@@ -573,14 +577,14 @@ async function checkOwners(rpc, led, myHash, check, progress) { // each NFT id m
   }
   const bad = [], skipped = [], trips = [], at = thousands(led.lastBlock);
   for (let i = 0; i < ids.length; i++) {
-    const [a, t, m] = ids[i], r = res[i], label = `${led.assets.get(a).symbol} #${t}`;
+    const [a, t, m, end] = ids[i], r = res[i], label = `${led.assets.get(a).symbol} #${t}`;
     if (r instanceof RpcError) { skipped.push(`${label}: ${r.message}`); continue; }
     let owner = null;
     if (r.state === "HALT" && (r.stack || []).length) {
       const v = stackValue(r.stack[0]);
       if (v instanceof Uint8Array && v.length === 20) owner = "0x" + hex(v.reverse());
     }
-    const held = owner === myHash, want = m[m.length - 1] > 0; // a burnt token (ownerOf faults) is not held
+    const held = owner === myHash, want = end > 0; // a burnt token (ownerOf faults) is not held
     const path = m.map((d) => (d > 0 ? "in" : "out")).join(", ");
     if (held !== want) bad.push(`${label} (${path}) should be ${want ? "held" : "gone"}, ownerOf after block ${at} is ` +
       (owner ? await hashToAddress(owner) : "none"));
@@ -591,8 +595,10 @@ async function checkOwners(rpc, led, myHash, check, progress) { // each NFT id m
   else if (skipped.length) check("nft owners", null, `not verifiable on this node (${skipped[0]})`);
   else if (unchecked.size) check("nft owners", null, `the token ids of ${[...unchecked].sort(cmp).join(", ")} are not checked, only the ` +
     "total per contract: this check is for NFTs with 0 decimals");
-  else check("nft owners", true, `ownerOf after block ${at} for all ${ids.length} token id(s) moved: ${once(1)} received are ` +
-    `held, ${once(-1)} sent are not` + (trips.length ? `, ${trips.length} moved more than once: ${trips.join("; ")}` : ""));
+  else check("nft owners", true, [...(ids.length ? [`ownerOf after block ${at} for ${left.length ? `${ids.length} of ${all.length}` : `all ${ids.length}`} ` +
+    `token id(s) moved: ${once(1)} received are held, ${once(-1)} sent are not` +
+    (trips.length ? `, ${trips.length} moved more than once: ${trips.join("; ")}` : "")] : []),
+    ...(left.length ? [`owner not compared for ${left.length}: in and out within one block (${left.join(", ")})`] : [])].join("; "));
 }
 
 // -- output ---------------------------------------------------------------------------------
@@ -630,7 +636,7 @@ const csvLine = (cells) => cells.map((x) => {
   const s = String(x);
   return /[",\r\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
 }).join(",") + "\r\n";
-// A token chooses its own symbol: one that starts like a spreadsheet formula gets a leading apostrophe.
+// Symbols and counterparties come from outside: one that starts like a spreadsheet formula gets a leading apostrophe.
 const cellText = (s) => (/^[=+\-@\t\r\n]/.test(s) ? "'" + s : s);
 const signed = (s) => (s.startsWith("-") || s === "0" ? s : "+" + s);
 
@@ -638,7 +644,7 @@ function eventsCsv(led) {
   let out = csvLine(["block", "time_utc", "txid", "event", "from", "to", "amount", "asset", "fee_gas", "fee_paid_by", "notes", "token_id"]);
   for (const e of events(led)) {
     const a = e.asset ? led.assets.get(e.asset) : null;
-    out += csvLine([e.block, when(e.time), e.txid, e.event, e.from, e.to, a ? a.fmt(e.amount) : "0", a ? cellText(a.symbol) : "",
+    out += csvLine([e.block, when(e.time), e.txid, e.event, cellText(e.from), cellText(e.to), a ? a.fmt(e.amount) : "0", a ? cellText(a.symbol) : "",
                     gas(e.fee), e.feePaidBy, e.notes, e.tokenId]);
   }
   return out;
@@ -651,7 +657,7 @@ function rowsCsv(led) {
   for (const r of led.rows) out += csvLine([r.block, when(r.time), r.txid, r.kind,
     ...assets.map(([h, a]) => a.fmt(r.deltas.get(h) || 0n)), gas(r.claimed), gas(r.fee), r.feePayer || "",
     r.feePayer === led.address ? "yes" : "no",
-    r.legs.map(([a, v, c, t]) => `${c} ${signed(led.assets.get(a).fmt(v))} ${led.assets.get(a).symbol}${t ? " #" + t : ""}`).join("; "),
+    cellText(r.legs.map(([a, v, c, t]) => `${c} ${signed(led.assets.get(a).fmt(v))} ${led.assets.get(a).symbol}${t ? " #" + t : ""}`).join("; ")),
     r.notes.join("; ")]);
   return out;
 }

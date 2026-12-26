@@ -8,12 +8,13 @@ import io
 import json
 import os
 import sys
+import traceback
 from typing import Any
 
 from . import __version__
 from .codec import format_amount, to_address
 from .compare import Comparison, compare
-from .ledger import LOG_CHECK, RANGE_CHECK, Check, Ledger, LedgerError, Row, build, events
+from .ledger import LOG_CHECK, NOT_COMPARED, RANGE_CHECK, Check, Ledger, LedgerError, Row, build, events
 from .rpc import RecordingRpc, ReplayRpc, Rpc, RpcError
 from .timefind import when
 
@@ -108,9 +109,9 @@ def ledger_dict(led: Ledger, cmp: Comparison | None = None) -> dict[str, Any]:
     }
 
 
-def _cell(symbol: str) -> str:
-    """A token chooses its own symbol: one that starts like a spreadsheet formula gets a leading apostrophe."""
-    return "'" + symbol if symbol[:1] in tuple("=+-@\t\r\n") else symbol
+def _cell(text: str) -> str:
+    """Symbols and counterparties come from outside: one that starts like a spreadsheet formula gets a leading apostrophe."""
+    return "'" + text if text[:1] in tuple("=+-@\t\r\n") else text
 
 
 def write_csv(led: Ledger, path: str) -> None:
@@ -125,8 +126,8 @@ def write_csv(led: Ledger, path: str) -> None:
                 *[a.fmt(r.deltas.get(h, 0)) for h, a in led.assets.items()],
                 _gas(r.claimed), _gas(r.fee), r.fee_payer or "",
                 "yes" if r.fee_payer == led.address else "no",
-                "; ".join(f"{c} {_signed(led.assets[a].fmt(v))} {led.assets[a].symbol}{_tid(t)}"
-                          for a, v, c, t in r.legs),
+                _cell("; ".join(f"{c} {_signed(led.assets[a].fmt(v))} {led.assets[a].symbol}{_tid(t)}"
+                                for a, v, c, t in r.legs)),
                 "; ".join(r.notes),
             ])
 
@@ -142,7 +143,7 @@ def write_events_csv(led: Ledger, path: str) -> None:
         w.writerow(EVENT_COLUMNS)
         for e in events(led):
             a = led.assets.get(e.asset) if e.asset else None
-            w.writerow([e.block, when(e.time), e.txid, e.event, e.sender, e.receiver,
+            w.writerow([e.block, when(e.time), e.txid, e.event, _cell(e.sender), _cell(e.receiver),
                         a.fmt(e.amount) if a else "0", _cell(a.symbol) if a else "", _gas(e.fee), e.fee_paid_by, e.notes,
                         e.token_id])
 
@@ -164,9 +165,11 @@ def _reconciles(led: Ledger) -> bool:
 
 def write_note(led: Ledger, path: str) -> str | None:
     """A CSV cannot say that its checks failed or were not made, so PATH.checks.txt beside it does. After a run that
-    reconciles there is none, but one that an earlier run left there is brought up to date."""
+    reconciles and whose last day is over there is none, but one that an earlier run left there is brought up to date."""
     note = path + ".checks.txt"
-    if not os.path.isfile(path) or (_reconciles(led) and not os.path.exists(note)):  # not a file: /dev/stdout, a pipe
+    if not os.path.isfile(path):  # /dev/stdout, a pipe
+        return None
+    if _reconciles(led) and not led.unfinished and not os.path.exists(note):
         return None
     own = _own_checks(led)
     if any(c.ok is False for c in own):
@@ -262,7 +265,8 @@ def print_ledger(led: Ledger, out: Any = None, cmp: Comparison | None = None) ->
         p(f"  {_check(c)}")
     if _reconciles(led):
         p("  balances reconcile: opening + rows = closing for every asset listed above"
-          + (", and every NFT moved is where the rows say" if any(c.name == "nft owners" for c in led.checks) else ""))
+          + (", and every NFT moved is where the rows say"
+             if any(c.name == "nft owners" and NOT_COMPARED not in c.detail for c in led.checks) else ""))
 
 
 # -- commands ------------------------------------------------------------------------------
@@ -285,8 +289,14 @@ def cmd_export(args: argparse.Namespace) -> int:
             _stderr(f"note: {args.address.strip()} was read as a script hash: this is the history of the Neo N3 account {address}")
     try:
         led = build(rpc, args.address, args.start, args.end, check=not args.no_check, progress=progress)
-    except (LedgerError, RpcError, KeyError) as exc:
+    except (LedgerError, RpcError) as exc:
         _stderr(f"error: {exc}")
+        return EXIT_ERROR
+    except (TypeError, ValueError, LookupError, AttributeError, ArithmeticError) as exc:  # an answer in a form no node gives
+        at = traceback.extract_tb(exc.__traceback__)[-1]  # or a mistake in this program, so say where
+        _stderr(f"error: a node's answer could not be read ({type(exc).__name__} in {os.path.basename(at.filename)} line "
+                f"{at.lineno}: {exc}). No CSV or JSON was written. Try again later or with another node (--rpc URL); if it stays, "
+                "it may be a mistake in n3-ledger: please report it with this message")
         return EXIT_ERROR
     finally:
         if args.record and isinstance(rpc, RecordingRpc):

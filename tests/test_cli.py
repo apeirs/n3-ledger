@@ -45,6 +45,48 @@ class CliTests(unittest.TestCase):
             self.assertEqual((code, note in err), (0, said), err)
             self.assertIn(f"n3-ledger {addr}", out)
 
+    def test_a_malformed_answer_is_an_error_without_files(self):
+        t = tape(ACCEPT[0])
+        t[transfers_key(t)]["received"][0]["amount"] = None
+        with open(self.path("tape.json"), "w", encoding="utf-8") as fh:
+            json.dump(t, fh)
+        code, out, err = run_cli("export", *ACCEPT[1:2], "--from", ACCEPT[2], "--to", ACCEPT[3], "--replay", self.path("tape.json"),
+                                 "-q", "--csv", self.path("a.csv"), "--events", self.path("e.csv"), "--json", self.path("a.json"))
+        self.assertEqual((code, out, os.listdir(self.tmp.name)), (2, "", ["tape.json"]))
+        self.assertRegex(err, r"^error: a node's answer could not be read \(TypeError in ledger\.py line \d+: .*NoneType.*\)\. No CSV or JSON")
+
+    def test_no_malformed_answer_ends_in_a_traceback(self):
+        """Every field of every kind of answer, once with each wrong value."""
+        def fields(v, path=()):
+            yield path
+            for k, x in (v.items() if isinstance(v, dict) else enumerate(v[:1]) if isinstance(v, list) else ()):
+                yield from fields(x, path + (k,))
+        seen, places = set(), []
+        for key, answer in tape(ACCEPT[0]).items():
+            for path in fields(answer):
+                kind = (json.loads(key)[0], *path)
+                if kind not in seen:
+                    seen.add(kind)
+                    places.append((key, path))
+        self.assertGreater(len(places), 50)
+        for key, path in places:
+            for wrong in (None, "x", 7, -1, 10**30, [], {}, [None], True):
+                with self.subTest(key=key[:80], path=path, wrong=wrong):
+                    t = tape(ACCEPT[0])
+                    at, last = t, key
+                    for step in path:
+                        at, last = at[last], step
+                    at[last] = wrong
+                    with open(self.path("tape.json"), "w", encoding="utf-8") as fh:
+                        json.dump(t, fh)
+                    code, _out, err = run_cli("export", ACCEPT[1], "--from", ACCEPT[2], "--to", ACCEPT[3], "-q",
+                                              "--replay", self.path("tape.json"), "--csv", self.path("a.csv"))
+                    files = os.listdir(self.tmp.name)
+                    for name in files:
+                        os.remove(self.path(name))
+                    if "a.csv" not in files:
+                        self.assertEqual((code, files, err[:7]), (2, ["tape.json"], "error: "))
+
     def test_csv(self):
         code, _out, _err = export(ACCEPT, "--csv", self.path("a.csv"))
         self.assertEqual(code, 0)

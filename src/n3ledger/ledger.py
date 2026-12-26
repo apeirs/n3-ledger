@@ -236,6 +236,9 @@ def build(rpc: Any, ref: str, start: str, end: str, check: bool = True,
     for e in entries:
         e["amount_i"] = int(e["amount"])
         e["assethash"] = e["assethash"].lower()
+        when(e["timestamp"])  # raises here, not while a file is written, when it is no time
+        if not isinstance(e.get("transferaddress") or "", str):
+            raise TypeError(f"transferaddress {e['transferaddress']!r}")
 
     # Which null-counterparty entries are block-level (OnPersist/PostPersist: txhash is the block hash)?
     blocks_with_null = sorted({e["blockindex"] for e in entries if not e.get("transferaddress")})
@@ -316,7 +319,7 @@ def build(rpc: Any, ref: str, start: str, end: str, check: bool = True,
         ex = [x for x in log.get("executions") or [] if x.get("trigger") == "Application"]
         r.vmstate = ex[0].get("vmstate") if ex else None
         for x in ex:
-            for n in x.get("notifications") or []:
+            for n in (x.get("notifications") or []) if x.get("vmstate") == "HALT" else []:
                 st = (n.get("state") or {}).get("value") or []
                 if n.get("contract") == NEO and n.get("eventname") == "Vote" and st and st[0].get("value") == me_b64:
                     r.kind = "vote"
@@ -511,20 +514,32 @@ def check_other_tokens(rpc: Any, led: Ledger, progress: Callable[[str], None] = 
             + ", ".join(silent) if silent else "")))
 
 
+NOT_COMPARED = "owner not compared for"
+
+
 def check_owners(rpc: Any, led: Ledger, progress: Callable[[str], None] = lambda _m: None) -> None:
     """Every token id of an indivisible NFT that the range moved must, after the last block, be owned by the
     account if its last move was in, and not owned if its last move was out (a token that left and came back is
     held, one that came and left again is not). The balance check counts tokens; this checks which ones. An id of a
-    divisible NFT can have several owners, so those are named as not checked."""
+    divisible NFT can have several owners, so those are named as not checked. Within one block the log does not say
+    which move came first: a block with as many ins as outs does not change who holds the id, and an id that moved in
+    no other block is named as not compared."""
     moves: dict[tuple[str, str], list[int]] = {}  # (contract, token id) -> directions in chain order, +1 in, -1 out
     legs = [(r.block, v < 0, a, tid, v) for r in led.rows for a, v, _c, tid in r.legs
-            if tid and led.assets[a].nep11]
+            if tid and v and led.assets[a].nep11]
     whole = {a for a, x in led.assets.items() if x.known and x.decimals == 0}
     unchecked = sorted({led.assets[a].symbol for _b, _out, a, _t, _v in legs if a not in whole})
     for _b, _out, a, tid, v in sorted(legs, key=lambda x: x[:2]):  # within one block, an id in and out: in first
         if a in whole:
             moves.setdefault((a, tid), []).append(1 if v > 0 else -1)
-    ids = sorted(moves)
+    ends: dict[tuple[str, str], dict[int, int]] = {}  # per block, ins minus outs: 0 means it ended as it began
+    for b, _out, a, tid, v in legs:
+        if a in whole:
+            at = ends.setdefault((a, tid), {})
+            at[b] = at.get(b, 0) + (1 if v > 0 else -1)
+    last = {k: next((n for _b, n in sorted(at.items(), reverse=True) if n), 0) for k, at in ends.items()}
+    ids = sorted(k for k in moves if last[k])
+    left = [f"{led.assets[a].symbol} #{t}" for a, t in sorted(moves) if not last[(a, t)]]
     if not legs:
         return
     progress(f"checking the owner of {len(ids)} NFT token id(s) at block {led.last_block:,}")
@@ -545,7 +560,7 @@ def check_owners(rpc: Any, led: Ledger, progress: Callable[[str], None] = lambda
         if r.get("state") == "HALT" and r.get("stack"):
             v = stack_value(r["stack"][0])
             owner = "0x" + v[::-1].hex() if isinstance(v, bytes) and len(v) == 20 else None
-        held, want = owner == me, m[-1] > 0  # a burnt token (ownerOf faults) counts as not held
+        held, want = owner == me, last[(a, t)] > 0  # a burnt token (ownerOf faults) counts as not held
         path = ", ".join("in" if d > 0 else "out" for d in m)
         if held != want:
             bad.append(f"{sym} #{t} ({path}) should be {'held' if want else 'gone'}, ownerOf after "
@@ -562,7 +577,9 @@ def check_owners(rpc: Any, led: Ledger, progress: Callable[[str], None] = lambda
         led.checks.append(Check("nft owners", None, f"the token ids of {', '.join(unchecked)} are not checked, only the "
                                                     "total per contract: this check is for NFTs with 0 decimals"))
     else:
-        led.checks.append(Check("nft owners", True, f"ownerOf after block {led.last_block:,} for all {len(ids)} "
-                                                    f"token id(s) moved: {n_in} received are held, {n_out} sent "
-                                                    f"are not" + (f", {len(trips)} moved more than once: "
-                                                                  + "; ".join(trips) if trips else "")))
+        said = [f"ownerOf after block {led.last_block:,} for {f'{len(ids)} of {len(moves)}' if left else f'all {len(ids)}'} "
+                f"token id(s) moved: {n_in} received are held, {n_out} sent are not"
+                + (f", {len(trips)} moved more than once: " + "; ".join(trips) if trips else "")] if ids else []
+        if left:
+            said.append(f"{NOT_COMPARED} {len(left)}: in and out within one block ({', '.join(left)})")
+        led.checks.append(Check("nft owners", True, "; ".join(said)))

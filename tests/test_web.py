@@ -11,9 +11,10 @@ import unittest
 from datetime import datetime, timezone
 
 from test_log_gaps import NGASX, VERSION, came_and_left, saves_invocations
+from test_nep11 import in_then_out_and_back, nothing_moved, out_and_back
 
-from helpers import (ACCEPT, BUSY_CASE, COMMITTEE_CASE, CSHARP, FULL, GHOSTMARKET_CASE, HERE, ME, PAYOUT, ZERO_CASE, tape,
-                     transfers_key)
+from helpers import (ACCEPT, BUSY_CASE, COMMITTEE_CASE, CSHARP, FULL, GHOSTMARKET_CASE, HERE, ME, PAYOUT, VOTE, ZERO_CASE,
+                     faulted_vote, tape, transfers_key)
 
 from n3ledger import __version__
 from n3ledger.cli import write_csv, write_events_csv
@@ -195,6 +196,37 @@ class SameAsPython(unittest.TestCase):
         t[f'["getapplicationlog",["{PAYOUT}"]]']["executions"][0]["vmstate"] = "FAULT"
         self.assertIn("FAULT: only the fee was charged", self.same(t, *ACCEPT[1:])["rows"])
 
+    def test_a_vote_that_failed_is_no_vote(self):
+        t = tape(FULL[0])
+        faulted_vote(t)
+        js = self.same(t, *FULL[1:])
+        self.assertEqual([x.split(",")[3] for x in js["events"].split("\r\n") if VOTE in x], ["FEE"])
+
+    def test_nfts_that_came_and_left_within_one_block(self):
+        for name, edit, ok, text in (
+                ("held", out_and_back, True, "owner not compared for 1: in and out within one block (GHOST #c0de)"),
+                ("gone", lambda t: out_and_back(t, False), True, "owner not compared for 1: in and out within one block (GHOST #c0de)"),
+                ("held after a single move", in_then_out_and_back, True, "GHOST #a625 (in, in, out) held"),
+                ("gone after a single move", lambda t: in_then_out_and_back(t, False), False, "GHOST #a625 (in, in, out) should be held"),
+                ("a transfer of 0", nothing_moved, True, "for all 34 token id(s) moved")):
+            with self.subTest(name):
+                t = tape(GHOSTMARKET_CASE[0])
+                edit(t)
+                owners = next(c for c in self.same(t, *GHOSTMARKET_CASE[1:])["checks"] if c["name"] == "nft owners")
+                self.assertIs(owners["ok"], ok, owners["detail"])
+                self.assertIn(text, owners["detail"])
+
+    def test_a_counterparty_that_looks_like_a_formula(self):
+        t = tape(ACCEPT[0])
+        for side in ("sent", "received"):
+            for e in t[transfers_key(t)][side]:
+                if e.get("transferaddress") not in (None, "", ME):
+                    e["transferaddress"] = "=1+1"
+        js = self.same(t, *ACCEPT[1:])
+        self.assertIn(",'=1+1", js["events"])
+        self.assertIn(",'=1+1 ", js["rows"])
+        self.assertNotRegex(js["events"] + js["rows"], r',"?=')
+
     def test_hostile_token_symbols(self):
         for sym in ('=HYPERLINK("http://x","y")', "+1", "-1", "@SUM(A1)", "\t=1", 'a,"b"\nc', "<img src=x onerror=alert(1)>",
                     "\ufeffX", "Ünï", "", "G\u0410S", "\uff27\uff21\uff33", "neo", "gas"):
@@ -342,6 +374,12 @@ class PageRuns(unittest.TestCase):
         self.assertEqual((out["status"], out["color"]), ("", "ok"))
         self.assertEqual(out["files"], [f"n3-ledger-{ME}-2026-11-24-2026-11-27-{k}.csv" for k in ("events", "transactions")])
         self.assertNotIn("Complete", out["verdict"])  # a token missing from the log and no longer held is not found
+
+    def test_a_page_opened_over_plain_http_does_not_blame_the_nodes(self):
+        out = self.page(tape(ACCEPT[0]), *ACCEPT[1:], insecure=True)
+        self.assertEqual((out["shown"], out["files"], out["checks"]), (False, [], []))
+        self.assertIn("this browser only allows over https or for a page on your own computer", out["status"])
+        self.assertNotIn("nodes", out["status"])
 
     def test_a_full_nft_list_says_that_trying_again_does_not_help(self):
         out = self.page(tape(ZERO_CASE[0]), *ZERO_CASE[1:])

@@ -4,9 +4,9 @@ One Neo N3 account's token history (NEP-17 tokens and NEP-11 NFTs) for a date ra
 moved, which NFT token ids, how much GAS was claimed, the fee this account actually paid and who paid it, and which
 rows were votes or claims. Then it checks the result against the chain: opening balance + every row = closing
 balance, per asset, and every token id of an indivisible NFT that moved in the range is owned at the end if its last
-move was in, and not owned if it was out, or the run fails with exit code 1. It also fails when the account holds a token today that
-moved in the range but is missing from the node's transfer log; a missing token that is no longer held is not noticed
-([Limits](#limits)). It needs a NeoGo node (the default public nodes are); see
+move was in, and not owned if it was out, or the run fails with exit code 1 (an id that only came and left within one
+block is counted, and named as not compared). It also fails when the account holds a token today that moved in the range
+but is missing from the node's transfer log; a missing token that is no longer held is not noticed ([Limits](#limits)). It needs a NeoGo node (the default public nodes are); see
 [Requirements and limitations](#requirements-and-limitations).
 
 ```
@@ -61,7 +61,7 @@ python3 -m http.server --directory web 8000    # then open http://localhost:8000
   longer holds, or one that it still holds but that came and left within the dates and moved again later, or missing
   transfers of a listed token that cancel out. The page says so beside its checks.
 - A token chooses its own symbol, so symbols are shown as plain text, and one that starts like a spreadsheet formula
-  gets a leading apostrophe in the CSV (also in the Python tool).
+  gets a leading apostrophe in the CSV, as does a counterparty that does (also in the Python tool).
 - Not in the page: `--json`, `--compare` and script hashes (`0x…`): there, a 0x address is more likely one of Neo X or
   Ethereum. The command line reads one as a script hash and prints which N address that is. A year of a normal account takes about 10 seconds on MainNet. For accounts
   with thousands of transactions use the command line.
@@ -138,7 +138,7 @@ entries, 2,331 own transactions, several in one block) reconcile in 1 to 2 minut
 $ n3-ledger export NdJbpKzsxT3UtHDDQnfgMWemsvuh7Tj64J --from 2026-11-01 --to 2026-12-02 --csv ledger.csv
   blocks 14,522,090 .. 15,398,900, 3824 row(s) from 8153 transfer-log entries
   ...
-  [ok  ] fees: 2313 fee burn(s) matched to 2331 own transaction(s), sysfee + netfee exact
+  [ok  ] fees: exact fee found for each of the transactions sent by this account (2331)
   [ok  ] balance NEO: opening 0 + 661742 = closing 661742
   [ok  ] balance GAS: opening 0 + 794733.43499131 = closing 794733.43499131
 ```
@@ -313,7 +313,9 @@ fails even when the count is right.
 A CSV file has no place for a warning. So when a check failed or was not made, also with `--no-check`, the command line
 writes a note beside each CSV file, `2025.csv.checks.txt` for `2025.csv`: `DOES NOT RECONCILE` or `UNVERIFIED`, then
 every check with its result. The CSV itself keeps its name and says nothing, so send the note along when you pass the
-file on. After a run that reconciles there is no note; if an earlier run left one, it is rewritten with the new result.
+file on. When the last day is not over yet, the note says up to when the file goes; that alone keeps the exit code at 0.
+After a run that reconciles and whose last day is over there is no note; if an earlier run left one, it is rewritten
+with the new result.
 A difference found by `--compare` is not in it, because that is about the wallet's file.
 
 - **fees**: the sum of this account's fee burns in each block must equal sysfee + netfee of the transactions it
@@ -323,7 +325,8 @@ A difference found by `--compare` is not in it, because that is about the wallet
   altered amount changes that sum and fails this check, unless another error cancels it exactly. A row that
   changes no balance is not covered by it, and neither is a token that the node's transfer log never mentions (see the
   next check). A token that gives no usable symbol or decimals is `[skip]`, because its amounts can only be shown in
-  smallest units.
+  smallest units. The checks are about amounts, token ids and fees. Times and counterparties are shown as the node
+  gives them.
 
 - **other tokens**: a token or NFT collection that the transfer log leaves out altogether has no row to check. So the
   node is asked what this account holds today (`getnep17balances`, `getnep11balances`). For every token there without
@@ -336,9 +339,11 @@ A difference found by `--compare` is not in it, because that is about the wallet
 
 - **nft owners**: for every token id of an indivisible NFT (0 decimals) that the range moved, including ones that
   moved more than once, `ownerOf` after the last block agrees with its last move: held if in, not held if out.
-  Within one block, a token that moved both in and out is taken to have come in first. One id of a divisible
-  NFT (or of one that gives no usable symbol or decimals) can have several owners, so when such an id moved, this
-  check is `[skip]` and the run exits 2: only the total per contract is checked, by the balance check.
+  When a token moved in and out within one block, the log does not say which came first, so that block is taken not to
+  change who holds it. If it has no other move, its owner is not compared, only the number of tokens (balance check),
+  and the line of this check names it. One id of a divisible NFT (or of one that gives no usable symbol or decimals)
+  can have several owners, so when such an id moved, this check is `[skip]` and the run exits 2: only the total per
+  contract is checked, by the balance check.
 
 - **transfer log**: only shown when the node says it runs with `SaveInvocations`, is NeoGo 0.108 to 0.111 (which has
   that setting but does not report it), or does not say what it runs: its log may miss transfers, so every check that

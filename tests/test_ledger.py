@@ -6,7 +6,7 @@ import unittest
 from unittest import mock
 
 from helpers import (ACCEPT, BUSY, BUSY_CASE, CLAIM, COMMITTEE_CASE, CSHARP, FIX, FULL, ME, PAYOUT, RECEIPT, VOTE,
-                     replay, run_cli, tape, transfers_key)
+                     faulted_vote, replay, run_cli, tape, transfers_key)
 
 from n3ledger import ledger as L
 from n3ledger.ledger import GAS, NEO, LedgerError, build
@@ -301,6 +301,12 @@ class HistoryTests(unittest.TestCase):
         self.assertEqual(r.kind, "vote")
         self.assertEqual((r.claimed, r.fee, r.fee_payer), (3304, 138191, ME))
         self.assertIn("vote for 02946248f71bdf14933e6735da9867e81cc9eea0b5895329aa7f71e7745cf40659", r.notes)
+
+    def test_a_vote_that_failed_is_no_vote(self):
+        led = build(replay(FULL[0], faulted_vote), *FULL[1:])
+        r = [r for r in led.rows if r.txid == VOTE][0]
+        self.assertEqual((r.kind, r.notes), ("fee-only", ["FAULT: only the fee was charged"]))
+        self.assertEqual([e.event for e in L.events(led) if e.txid == VOTE], ["FEE"])
 
     def test_manual_claim(self):
         r = [r for t, r in self.rows.items() if t.startswith(CLAIM)][0]

@@ -50,6 +50,14 @@ def transfers_key(t: dict) -> str:
     return keys[0]
 
 
+def faulted_vote(t: dict) -> None:
+    """The vote's transaction fails after its Vote event: the chain keeps the event in the log and charges only the fee."""
+    t[f'["getapplicationlog",["{VOTE}"]]']["executions"][0]["vmstate"] = "FAULT"
+    for k in t:
+        if k.startswith('["getnep17transfers"'):  # so it claimed no GAS
+            t[k]["received"] = [e for e in t[k]["received"] if e["txhash"] != VOTE]
+
+
 def run_cli(*argv: str) -> tuple[int, str, str]:
     out, err = io.StringIO(), io.StringIO()
     with redirect_stdout(out), redirect_stderr(err):

@@ -91,6 +91,12 @@ $("form").addEventListener("submit", async (e) => {
   const from = $("from").value, to = $("to").value, network = $("network").value, status = $("status");
   const mine = ++run;
   $("result").hidden = true;
+  if (!globalThis.crypto || !crypto.subtle) {
+    status.className = "bad";
+    status.textContent = "This page was opened from another computer over http. Reading a Neo address needs a function that this browser " +
+      "only allows over https or for a page on your own computer. Open it that way and press “Get history” again.";
+    return;
+  }
   $("run").disabled = true;
   status.className = "";
   let step = "", trouble = "";
