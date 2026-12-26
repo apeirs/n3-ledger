@@ -4,8 +4,6 @@ name: browsers
 # Live, against public nodes: started by hand, a few small cases, one system after the other. Not run on every push.
 on:
   workflow_dispatch:
-  push:
-    branches: [r222-safari]
 
 permissions:
   contents: read
