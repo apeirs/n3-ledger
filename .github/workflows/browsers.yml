@@ -1,0 +1,64 @@
+name: browsers
+
+# The page in the browsers people have, Safari on macOS and Edge on Windows, and a live export from the command line there.
+# Live, against public nodes: started by hand, a few small cases, one system after the other. Not run on every push.
+on:
+  workflow_dispatch:
+  push:
+    branches: [r222-safari]
+
+permissions:
+  contents: read
+
+concurrency: browsers
+
+jobs:
+  live:
+    name: ${{ matrix.browser }} and the command line, live (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        include:
+          - {os: windows-latest, browser: Edge}
+          - {os: macos-latest, browser: Safari}
+    defaults:
+      run:
+        shell: bash  # on Windows too
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: the command line, live, against the recorded answers
+        run: |
+          python -m pip install .
+          dates="NiD9ny9tc3e7BQMtbwexKbGK7caxMQ7v3p --from 2026-11-24 --to 2026-11-27"
+          rc=0; n3-ledger export $dates --csv live.csv --events live-events.csv > live.txt || rc=$?
+          cat live.txt
+          echo "exit code $rc"
+          test $rc -eq 0
+          grep -q "balances reconcile" live.txt
+          n3-ledger export $dates -q --replay tests/fixtures/accept-1124-1127.json --csv recorded.csv --events recorded-events.csv > recorded.txt
+          python -c "import hashlib, sys; [print(hashlib.sha256(open(f, 'rb').read()).hexdigest(), f) for f in sys.argv[1:]]" live.csv live-events.csv
+          cmp live.csv recorded.csv
+          cmp live-events.csv recorded-events.csv
+      - name: allow WebDriver in Safari
+        if: runner.os == 'macOS'
+        run: sudo safaridriver --enable
+      - name: the page against the command line
+        env:
+          PYTHON: python
+          WEBDRIVER: ${{ runner.os == 'Windows' && 'C:\SeleniumWebDrivers\EdgeDriver\msedgedriver.exe' || 'safaridriver' }}
+        run: |
+          failed=0
+          node tests/browser_check.js NiD9ny9tc3e7BQMtbwexKbGK7caxMQ7v3p 2026-11-24 2026-11-27 || failed=1
+          node tests/browser_check.js Ndr9zZP9R2bzHN62skQMEpQufLYuGXBucV 2024-10-14 2024-10-21 || failed=1  # NFTs, exit code 2
+          node tests/browser_check.js NiD9ny9tc3e7BQMtbwexKbGK7caxMQ7v3p 2026-12-01 "$(date -u +%F)" || failed=1  # not over yet
+          node tests/browser_check.js NWGB37Ms7PCXhajNnuXqaf3sq3DJgvZEd1 2026-12-08 2026-12-08 testnet || failed=1
+          exit $failed

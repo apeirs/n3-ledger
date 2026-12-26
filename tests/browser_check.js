@@ -2,8 +2,10 @@
 //
 //   PLAYWRIGHT=/path/to/node_modules/playwright CHROME=/path/to/chrome node tests/browser_check.js
 //   ... node tests/browser_check.js ADDRESS FROM TO [mainnet|testnet]     # one case instead of the list below
+//   WEBDRIVER=safaridriver node tests/browser_check.js ...                # Safari, Edge or Chrome without Playwright
 //
-// Live (public nodes) and run by hand: not in the unit tests, not in CI. The browser driver comes from the
+// Live (public nodes) and run by hand: not in the unit tests, not in the CI of every push. .github/workflows/browsers.yml
+// runs a few cases in Safari on macOS and in Edge on Windows; webdriver.js drives them. The browser driver comes from the
 // environment, so the project keeps having no dependencies: PLAYWRIGHT is Playwright's node module (default: whatever
 // `require("playwright")` finds), CHROME a Chrome or Chromium binary (default: Playwright's own), PYTHON the Python
 // to run the command line with (default: python3).
@@ -16,7 +18,8 @@
 const fs = require("fs"), http = require("http"), os = require("os"), path = require("path");
 const { createHash } = require("crypto");
 const { execFile } = require("child_process");
-const { chromium } = require(process.env.PLAYWRIGHT || "playwright");
+const other = process.env.WEBDRIVER ? require("./webdriver.js") : null;
+const chromium = other ? null : require(process.env.PLAYWRIGHT || "playwright").chromium;
 
 const ROOT = path.join(__dirname, ".."), WEB = path.join(ROOT, "web"), PYTHON = process.env.PYTHON || "python3";
 const TODAY = new Date().toISOString().slice(0, 10);
@@ -122,7 +125,7 @@ async function runCase(browser, origin, nodes, c, dir) {
   console.log(`${c.join(" ")}`);
   for (let n = 1; ; n++) {
     const here = fs.mkdtempSync(path.join(dir, "run-")), start = Date.now();
-    const page = await runPage(browser, origin, c, here), secs = ((Date.now() - start) / 1000).toFixed(1);
+    const page = await (other ? other.runPage : runPage)(browser, origin, c, here), secs = ((Date.now() - start) / 1000).toFixed(1);
     const asked = [...page.origins].filter((o) => o !== origin), foreign = asked.filter((o) => !nodes.includes(o));
     console.log(`    page took ${secs} s and asked ${asked.map((o) => new URL(o).hostname).join(", ") || "no node"}`);
     const bad = foreign.map((o) => `the page asked ${o}, which is not a ${c[3]} node`);
@@ -152,8 +155,8 @@ async function runCase(browser, origin, nodes, c, dir) {
   const server = await serve(), origin = `http://127.0.0.1:${server.address().port}`;
   let browser, failed = 0;
   try {
-    browser = await chromium.launch({ executablePath: process.env.CHROME || undefined });
-    console.log(`Chrome ${browser.version()}, ${new Date().toISOString()}`);
+    browser = await (other ? other.launch(process.env.WEBDRIVER) : chromium.launch({ executablePath: process.env.CHROME || undefined }));
+    console.log(`${other ? browser.name : "Chrome"} ${browser.version()}, ${new Date().toISOString()}`);
     for (const c of cases) if (!await runCase(browser, origin, nodes[c[3]].map((u) => new URL(u).origin), c, dir)) failed++;
   } finally {
     if (browser) await browser.close();
