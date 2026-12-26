@@ -16,6 +16,18 @@ n3-ledger export NiD9ny9tc3e7BQMtbwexKbGK7caxMQ7v3p --from 2026-01-01 --to 2026-
 
 If `pip` refuses with `externally-managed-environment` (Debian, Arch, Homebrew), use `pipx install` with the same address.
 
+On Windows, in PowerShell, with Python from python.org (Git is not needed):
+
+```
+py -m pip install https://github.com/apeirs/n3-ledger/archive/refs/heads/main.zip
+py -m n3ledger export NiD9ny9tc3e7BQMtbwexKbGK7caxMQ7v3p --from 2026-01-01 --to 2026-12-11 --csv 2026.csv
+```
+
+In the commands below, write `py -m n3ledger` for `n3-ledger` and `py` for `python3`.
+
+On macOS with Python from python.org, start `Install Certificates.command` in its Applications folder once. Without it
+every node fails with `CERTIFICATE_VERIFY_FAILED`.
+
 No Python? Open https://apeirs.github.io/n3-ledger/, enter an address and dates, download the CSV
 ([more](#in-the-browser)).
 
@@ -440,8 +452,11 @@ N3_LIVE=1 PYTHONPATH=src:tests python3 -m unittest tests.test_live -v   # agains
 node tests/browser_check.js     # the page in a real browser against the command line; needs Playwright, see its first lines
 ```
 
+In PowerShell the first one is `$env:PYTHONPATH = "src;tests"; py -m unittest discover -s tests -t .`.
+
 The offline tests replay recorded mainnet answers, including versions altered to lose a claim or a whole token, change
-an amount or drop a fee burn, which must fail. CI runs them on Python 3.10 to 3.14 and the live tests weekly.
+an amount or drop a fee burn, which must fail. CI runs them on Linux with Python 3.10 to 3.14 and
+on Windows and macOS with 3.10 and 3.14, and the live tests weekly.
 
 ## License
 

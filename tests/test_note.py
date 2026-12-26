@@ -35,6 +35,11 @@ class Notes(unittest.TestCase):
     def path(self, name):
         return os.path.join(self.dir, name)
 
+    def note(self, name):
+        """The note beside NAME; a text file, so its lines end as this system's do."""
+        with open(self.path(name + ".checks.txt"), encoding="utf-8") as fh:
+            return fh.read()
+
     def read(self, name):
         with open(self.path(name), "rb") as fh:
             return fh.read()
@@ -63,7 +68,7 @@ class Notes(unittest.TestCase):
         code, out, err, files = self.export(wrong_amount)
         self.assertEqual((code, files), (1, self.BOTH))
         for name in ("a.csv", "e.csv"):
-            note = self.read(name + ".checks.txt").decode()
+            note = self.note(name)
             self.assertTrue(note.startswith(f"{name}: Neo N3 account {ME}, 2026-11-24 00:00:00Z .. 2026-11-27 23:59:59Z\n"))
             self.assertIn("\nDOES NOT RECONCILE: ", note)
             for line in out.splitlines():  # every check, in the words of the terminal
@@ -78,14 +83,14 @@ class Notes(unittest.TestCase):
                 with self.subTest(line, more=more):
                     code, _out, _err, files = self.export(edit, *more)
                     self.assertEqual((code, files), (2, self.BOTH))
-                    note = self.read("a.csv.checks.txt").decode()
+                    note = self.note("a.csv")
                     self.assertIn("\nUNVERIFIED: ", note)
                     self.assertIn(line, note)
 
     def test_no_check_is_not_a_pass(self):
         code, _out, _err, files = self.export(None, "--no-check")
         self.assertEqual((code, files), (0, self.BOTH))
-        note = self.read("a.csv.checks.txt").decode()
+        note = self.note("a.csv")
         self.assertIn("\nUNVERIFIED: ", note)
         self.assertIn("[skip] balances: not checked in this run", note)
 
@@ -100,7 +105,7 @@ class Notes(unittest.TestCase):
         self.export(wrong_amount)
         code, _out, _err, files = self.export(None)
         self.assertEqual((code, files), (0, self.BOTH))
-        note = self.read("a.csv.checks.txt").decode()
+        note = self.note("a.csv")
         self.assertIn("\nChecked: ", note)
         self.assertNotIn("FAIL", note)
         self.assertNotIn("RECONCILE", note)
@@ -137,10 +142,9 @@ class Notes(unittest.TestCase):
         with open(cli.write_note(led, self.path("a.csv")), encoding="utf-8") as fh:
             self.assertFalse(any(line.startswith("[ok  ] balance") for line in fh))
 
-    @unittest.skipUnless(os.path.exists("/dev/null"), "needs /dev/null")
     def test_output_that_is_not_a_file_gets_no_note(self):
         led = build(replay(ACCEPT[0], no_history), *ACCEPT[1:])
-        self.assertIsNone(cli.write_note(led, "/dev/null"))
+        self.assertIsNone(cli.write_note(led, os.devnull))
 
 
 if __name__ == "__main__":

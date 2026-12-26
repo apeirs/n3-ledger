@@ -12,12 +12,21 @@ permissions:
 
 jobs:
   test:
-    name: offline tests (Python ${{ matrix.python }})
-    runs-on: ubuntu-latest
+    name: offline tests (${{ matrix.os }}, Python ${{ matrix.python }})
+    runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
+        os: [ubuntu-latest]
         python: ["3.10", "3.11", "3.12", "3.13", "3.14"]
+        include:
+          - {os: windows-latest, python: "3.10"}
+          - {os: windows-latest, python: "3.14"}
+          - {os: macos-latest, python: "3.10"}
+          - {os: macos-latest, python: "3.14"}
+    defaults:
+      run:
+        shell: bash  # on Windows too
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -28,7 +37,9 @@ jobs:
         with:
           node-version: 22
       - name: unit tests (recorded mainnet fixtures, no network)
-        run: PYTHONPATH=src:tests python -m unittest discover -s tests -t . -v
+        env:
+          PYTHONPATH: ${{ runner.os == 'Windows' && 'src;tests' || 'src:tests' }}
+        run: python -m unittest discover -s tests -t . -v
       - name: install and smoke test the CLI
         run: |
           python -m pip install .
@@ -63,7 +74,7 @@ jobs:
           grep -q "\[ok  \] compare: 34 transaction(s), 89 line(s)" nft.txt
           grep -q "0xd00d31616f7ef07561d79e2e0428c600e7c912ca6fdd8362f42a13fd1ae657ce,RECEIVED,NM6WK4xbVWGYCjzEUxLmQeJVVoKpzaqBxb,Ndr9zZP9R2bzHN62skQMEpQufLYuGXBucV,1,GHOST,0,NM6WK4xbVWGYCjzEUxLmQeJVVoKpzaqBxb,,a625" nft.csv
           # a Neon export line with another NFT token id (same amounts) must fail with exit code 1
-          sed '0,/;aSY=;/s//;AAAA;/' tests/fixtures/neon-ghostmarket-1014-1021.csv > badid.csv
+          perl -0pe 's/;aSY=;/;AAAA;/' tests/fixtures/neon-ghostmarket-1014-1021.csv > badid.csv
           set +e
           n3-ledger export Ndr9zZP9R2bzHN62skQMEpQufLYuGXBucV --from 2024-10-14 --to 2024-10-21 -q \
             --replay tests/fixtures/ghostmarket-1014-1021.json --compare badid.csv
@@ -74,6 +85,26 @@ jobs:
           set +e
           n3-ledger export NiD9ny9tc3e7BQMtbwexKbGK7caxMQ7v3p --from 2026-11-24 --to 2026-11-27 -q --replay bad.json
           test $? -eq 1
+      - name: the README's commands in Windows PowerShell
+        if: runner.os == 'Windows'
+        shell: powershell
+        env:
+          PY_PYTHON: ${{ matrix.python }}  # the version that py starts
+        run: |
+          function Expect($code) { if ($LASTEXITCODE -ne $code) { throw "exit code $LASTEXITCODE instead of $code" } }
+          function Has($file, $text) { if (-not (Select-String -Quiet -SimpleMatch $text $file)) { throw "$file has no $text" } }
+          $replay = "--replay", "tests\fixtures\year-0101-1211.json"  # recorded answers instead of a node
+          py -m pip uninstall -y n3-ledger; Expect 0
+          py -m pip install .; Expect 0
+          py -m n3ledger export NiD9ny9tc3e7BQMtbwexKbGK7caxMQ7v3p --from 2026-01-01 --to 2026-12-11 --csv 2026.csv @replay > out.txt; Expect 0
+          Get-Content out.txt
+          Has out.txt "balances reconcile"
+          Has out.txt "0xd3c2736d05..e333"
+          Has 2026.csv "0xd3c2736d0563e23b8dbeb05bd5112e5ff5b19a4f33ec09c76d49c61f23e7e333,transfer,-467,"
+          py -m n3ledger export NiD9ny9tc3e7BQMtbwexKbGK7caxMQ7v3p --from 2026-01-01 --to 2026-12-11 -q --compare tests\fixtures\neon-0101-1211.csv @replay > compare.txt; Expect 1
+          Has compare.txt "[FAIL] compare: 0 transaction(s) of the chain missing from the export, 1 with a different amount"
+          $env:PYTHONPATH = "src;tests"
+          py -m unittest discover -s tests -t .; Expect 0
 
   live:
     name: live tests (public mainnet RPC)
