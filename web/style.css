@@ -12,6 +12,8 @@ input, select, button { font: inherit; padding: .5rem .6rem; border: 1px solid #
 button { cursor: pointer; background: var(--button); color: CanvasText; }
 button:disabled { cursor: wait; opacity: .6; }
 .actions { display: flex; flex-wrap: wrap; gap: .75rem; }
+.hint { font-size: .875rem; margin: .5rem 0; }
+summary { cursor: pointer; }
 .scroll { overflow-x: auto; }
 table { border-collapse: collapse; font-size: .875rem; font-variant-numeric: tabular-nums; }
 th, td { padding: .35rem .75rem .35rem 0; border-bottom: 1px solid var(--line); text-align: left; white-space: nowrap; }

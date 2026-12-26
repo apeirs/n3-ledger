@@ -11,7 +11,7 @@ import sys
 from typing import Any
 
 from . import __version__
-from .codec import format_amount
+from .codec import format_amount, to_address
 from .compare import Comparison, compare
 from .ledger import LOG_CHECK, RANGE_CHECK, Check, Ledger, LedgerError, Row, build, events
 from .rpc import RecordingRpc, ReplayRpc, Rpc, RpcError
@@ -274,6 +274,13 @@ def _rpc(args: argparse.Namespace) -> Any:
 def cmd_export(args: argparse.Namespace) -> int:
     rpc = _rpc(args)
     progress = (lambda _m: None) if args.quiet else _stderr
+    try:
+        address = to_address(args.address)
+    except ValueError:
+        pass  # build() says what is wrong with it
+    else:
+        if address != args.address.strip():  # an address of another chain also has 40 hex digits: say whose history this is
+            _stderr(f"note: {args.address.strip()} was read as a script hash: this is the history of the Neo N3 account {address}")
     try:
         led = build(rpc, args.address, args.start, args.end, check=not args.no_check, progress=progress)
     except (LedgerError, RpcError, KeyError) as exc:

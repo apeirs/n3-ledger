@@ -2,7 +2,7 @@
 //   node page_run.js TAPE.json ADDRESS FROM TO [OPTIONS as JSON] -> what the page shows and saves, as JSON on stdout
 // The nodes are a recorded tape. Options: {"fail": "http" | "html" | "offline" | "odd", "from": METHOD} makes every node
 // fail from the first request for METHOD on; {"dead": HOST} makes one node fail always; {"change": ADDRESS} types another
-// address while the run is going.
+// address while the run is going; {"press": ID} presses that button after the run.
 "use strict";
 const fs = require("fs"), path = require("path"), WEB = path.join(__dirname, "..", "web");
 const [tapePath, address, from, to, options] = process.argv.slice(2);
@@ -63,8 +63,13 @@ Object.assign(ids.to, { value: to });
 ids.run.focus(); // pressed with the keyboard
 ids.form.fire("submit").then(async () => {
   if (!ids.result.hidden) for (const b of [ids["save-events"], ids["save-rows"]]) if (!b.disabled) b.fire("click");
-  console.log(JSON.stringify({ status: ids.status.textContent, shown: !ids.result.hidden, verdict: ids.verdict.textContent,
+  const out = { status: ids.status.textContent, shown: !ids.result.hidden, verdict: ids.verdict.textContent,
                                color: ids.verdict.className, events: ids.shown.textContent, files: files.map((f) => f.name),
                                texts: await Promise.all(files.map((f) => f.blob.text())), checks: ids.checks.kids.map((k) => k.textContent), canRun: !ids.run.disabled,
-                               said: ids.status.said, focus: Object.keys(ids).find((k) => ids[k] === document.activeElement) }));
+                               said: ids.status.said, focus: Object.keys(ids).find((k) => ids[k] === document.activeElement) };
+  if (opt.press) {
+    ids[opt.press].fire("click");
+    out.after = { from: ids.from.value, to: ids.to.value, shown: !ids.result.hidden };
+  }
+  console.log(JSON.stringify(out));
 });

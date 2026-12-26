@@ -342,8 +342,7 @@ def build(rpc: Any, ref: str, start: str, end: str, check: bool = True,
     led.rows = sorted(list(rows.values()) + list(block_rows.values()), key=lambda r: (r.block, r.txid))
     if fee_ok:
         n_own = len(own)
-        led.checks.append(Check("fees", True, f"{len(burns)} fee burn(s) matched to {n_own} own transaction(s), "
-                                              f"sysfee + netfee exact"))
+        led.checks.append(Check("fees", True, f"exact fee found for each of the transactions sent by this account ({n_own})"))
     else:
         led.checks.append(Check("fees", False, "; ".join(fee_detail)))
 
@@ -381,6 +380,7 @@ def events(led: Ledger) -> list[Event]:
 
     no 0-token lines, the fee once per transaction and only when this account paid it (on the first line), claimed
     GAS as its own line: GAS CLAIMED when this account sent a claim, GAS CREDITED when it came with something else.
+    A transaction of this account that moved nothing, or only 0 tokens, is a FEE line, so its fee is kept.
     Every token amount and fee of the rows appears exactly once, so the events reconcile like the rows."""
     me = led.address
     out: list[Event] = []
@@ -401,10 +401,10 @@ def events(led: Ledger) -> list[Event]:
             claim = r.claimed
             if r.kind == "vote":
                 add("VOTE", me, me, 0, None)
-            elif r.kind == "claim" and own:
+            elif r.kind == "claim" and own and claim:
                 add("GAS CLAIMED", me, me, claim, GAS)
                 claim = 0
-            for a, v, c, tid in sorted(r.legs, key=lambda leg: leg[1] > 0):  # sent before received
+            for a, v, c, tid in sorted((leg for leg in r.legs if leg[1]), key=lambda leg: leg[1] > 0):  # sent before received
                 add("SENT" if v < 0 else "RECEIVED", me if v < 0 else c, c if v < 0 else me, v, a, tid)
             if claim:
                 add("GAS CREDITED", me, me, claim, GAS)

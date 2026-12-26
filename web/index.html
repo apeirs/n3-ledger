@@ -23,10 +23,13 @@ account paid it, and a check that the lines add up to the balance on chain.</p>
     <input id="address" required autocomplete="off" spellcheck="false" placeholder="N…"></label>
   <label>First day (UTC) <input id="from" type="date" required></label>
   <label>Last day (UTC) <input id="to" type="date" required></label>
+  <button id="last-year" type="button">Last year</button>
   <label>Network
     <select id="network"><option value="mainnet">MainNet</option><option value="testnet">TestNet</option></select></label>
   <button id="run">Get history</button>
 </form>
+<p class="hint">Days are UTC. If your tax year follows local time, check the transactions within a few hours of the first and
+last midnight; add a day on each side if needed.</p>
 
 <p id="status" role="status" aria-live="polite"></p>
 
@@ -37,6 +40,20 @@ account paid it, and a check that the lines add up to the balance on chain.</p>
     <button id="save-events" type="button">Download events (CSV)</button>
     <button id="save-rows" type="button">Download one line per transaction (CSV)</button>
   </p>
+  <p class="hint">For taxes or a spreadsheet take the events file: one line per movement, with From, To and the fee once. The
+  other file has one line per transaction and one column per token.</p>
+  <details>
+    <summary>How to read the file</summary>
+    <ul>
+      <li>GAS CLAIMED: you claimed it. GAS CREDITED: GAS rewards that came with something else, such as NEO sent or received, or
+      a vote. BLOCK REWARD: GAS for a council member or validator. VOTE: a vote. FEE: a transaction that moved no token.</li>
+      <li>The file has the full ids that the table below shortens.</li>
+      <li>In a spreadsheet, import the file with comma as separator and point as decimal sign.</li>
+      <li>One account at a time: moves between your own accounts are SENT in one file and RECEIVED in the other.</li>
+      <li>Anyone can send tokens to your account. A token you do not know, above all one named like a website, may be spam; do
+      not open the site.</li>
+    </ul>
+  </details>
   <h2 id="totals-title">Totals</h2>
   <div class="scroll" tabindex="0" role="region" aria-labelledby="totals-title"><table id="totals"></table></div>
   <h2 id="events-title">Events</h2>
@@ -53,7 +70,8 @@ account paid it, and a check that the lines add up to the balance on chain.</p>
 <footer>
 <p>Your browser asks public Neo nodes directly: COZ's for MainNet, NSPCC's for TestNet. There is no server in
 between, no wallet connection and no tracking. No prices and no tax advice.</p>
-<p><a href="https://github.com/apeirs/n3-ledger">Source and command-line version</a> (Apache-2.0)</p>
+<p><a href="https://github.com/apeirs/n3-ledger">Source and command-line version</a> (Apache-2.0). For an account with thousands of
+transactions the command line is the better choice.</p>
 </footer>
 </main>
 </body>

@@ -51,7 +51,7 @@ async function hashToAddress(h) { // '0x…' (big-endian) -> N… address
   return out; // the first byte is 0x35, so there are never leading zeros to pad
 }
 
-async function toHash(ref) { // N… address or 40 hex digits -> '0x…' (big-endian)
+async function toHash(ref) { // N… address -> '0x…' (big-endian)
   ref = ref.trim();
   if (ref.startsWith("N") && ref.length === 34) {
     let n = 0n;
@@ -65,8 +65,11 @@ async function toHash(ref) { // N… address or 40 hex digits -> '0x…' (big-en
       throw new InputError(`not a valid Neo N3 address: ${ref}`);
     return "0x" + hex(raw.slice(1, 21).reverse());
   }
-  const h = ref.replace(/^0x/i, "");
-  if (/^[0-9a-f]{40}$/i.test(h)) return "0x" + h.toLowerCase();
+  // The command line reads this as a script hash. Here it is more likely an address of another chain, and a wrong account's
+  // history would look checked.
+  if (/^(0x)?[0-9a-f]{40}$/i.test(ref))
+    throw new InputError(`${ref} is not a Neo N3 address. Neo N3 addresses start with N. A 0x address belongs to Neo X or Ethereum, ` +
+      "which this page does not read");
   if (ref.startsWith("A") && ref.length === 34)
     throw new InputError(`${ref} looks like a Neo Legacy address; this reads Neo N3 accounts, whose addresses start with N`);
   throw new InputError(`not a script hash or address: ${ref} (a Neo N3 address starts with N and has 34 characters)`);
@@ -427,7 +430,7 @@ async function build(rpc, ref, start, end, progress = () => {}) {
     if (r.vmstate && r.vmstate !== "HALT") r.notes.push(`${r.vmstate}: only the fee was charged`);
   }
   led.rows = [...rows.values(), ...blockRows.values()].sort((a, b) => a.block - b.block || cmp(a.txid, b.txid));
-  check("fees", feeOk, feeOk ? `${burns.size} fee burn(s) matched to ${own.length} own transaction(s), sysfee + netfee exact`
+  check("fees", feeOk, feeOk ? `exact fee found for each of the transactions sent by this account (${own.length})`
                              : feeDetail.join("; "));
 
   const rank = (a) => (a === NEO ? 0 : a === GAS ? 1 : 2);
@@ -593,7 +596,7 @@ async function checkOwners(rpc, led, myHash, check, progress) { // each NFT id m
 }
 
 // -- output ---------------------------------------------------------------------------------
-function events(led) { // one line per event; the fee once per transaction and only when this account paid it
+function events(led) { // one line per event, none for 0 tokens; the fee once per transaction and only when this account paid it
   const me = led.address, out = [];
   for (const r of led.rows) {
     const ev = [];
@@ -608,8 +611,8 @@ function events(led) { // one line per event; the fee once per transaction and o
       const own = r.feePayer === me;
       let claim = r.claimed;
       if (r.kind === "vote") add("VOTE", me, me, 0n, null);
-      else if (r.kind === "claim" && own) { add("GAS CLAIMED", me, me, claim, GAS); claim = 0n; }
-      for (const [a, v, c, t] of [...r.legs].sort((x, y) => (x[1] > 0n) - (y[1] > 0n))) // sent before received
+      else if (r.kind === "claim" && own && claim) { add("GAS CLAIMED", me, me, claim, GAS); claim = 0n; }
+      for (const [a, v, c, t] of r.legs.filter((l) => l[1]).sort((x, y) => (x[1] > 0n) - (y[1] > 0n))) // sent before received
         add(v < 0n ? "SENT" : "RECEIVED", v < 0n ? me : c, v < 0n ? c : me, v, a, t);
       if (claim) add("GAS CREDITED", me, me, claim, GAS);
       if (own && !ev.length) add("FEE", me, "", 0n, null);

@@ -7,6 +7,7 @@ mainnet.
 
 from __future__ import annotations
 
+import http.client
 import json
 import re
 import time
@@ -96,7 +97,8 @@ class Rpc:
                     last = exc
                     if exc.code >= 500:
                         server_errors += 1
-                except (urllib.error.URLError, TimeoutError, ConnectionError, ValueError) as exc:
+                except (urllib.error.URLError, http.client.HTTPException, TimeoutError, ConnectionError, ValueError) as exc:
+                    # HTTPException: among others IncompleteRead, an answer that was cut off
                     last = exc
             if server_errors == len(self.urls):
                 # Every node failed on this exact request: retrying will not help.

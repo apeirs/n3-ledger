@@ -35,12 +35,16 @@ function show(led) {
   const { from, to, network } = current;
   $("what").textContent = `${led.address}, ${from} to ${to} (UTC)${network === "testnet" ? ", TestNet" : ""}`;
   const bad = L.failed(led), good = L.verified(led), v = $("verdict");
+  const open = led.checks.filter((c) => c.ok === null);
   v.className = bad ? "bad" : good ? "ok" : "warn";
   v.textContent = bad ? "This history does not match the chain. Do not use the files; see the failed check below."
     : good ? "Checked: opening balance plus every line equals the closing balance on chain, for every token listed. " +
         "A token that the node left out may not be noticed; see Checks below."
     : led.firstBlock === null ? "The node has no blocks in these dates: they are still to come, or before the network started, or the node is behind. " +
         "Choose other dates, or try again later."
+    : open.length === 1 && open[0].detail.includes("NeoGo stops at 100") ? "Every listed token adds up. One check could not be made: the " +
+        "account holds 100 or more NFTs and the node lists only 100, so a token missing from its list might not be noticed. " +
+        "Trying again will not change this."
     : "Not everything could be checked; see “not checked” below. If the nodes did not answer, wait a minute and get the history again.";
   if (led.unfinished) v.textContent += ` These dates are not over: the lines go up to ${L.when(led.lastTime)}.`;
   table($("totals"), ["Token", "Opening", "Received", "Sent", "GAS claimed", "Fees paid", "Closing", "Contract"],
@@ -114,20 +118,27 @@ $("form").addEventListener("submit", async (e) => {
   }
 });
 
+const year = new Date().getUTCFullYear();
+
 // A result belongs to the form it came from: changing the form takes the old one away and stops a run.
-$("form").addEventListener("input", () => {
+function changed() {
   $("result").hidden = true;
   if (!$("run").disabled) return;
   run++;
   $("run").disabled = false;
   $("status").textContent = "Stopped, because the form was changed. Press “Get history” to start again.";
+}
+$("form").addEventListener("input", changed);
+$("last-year").addEventListener("click", () => {
+  $("from").value = `${year - 1}-01-01`;
+  $("to").value = `${year - 1}-12-31`;
+  changed();
 });
 
 // A link can fill in the form (?address=N…&from=2026-01-01&to=2026-12-31); it never starts a request by itself.
 const q = new URLSearchParams(location.search);
 for (const k of ["address", "from", "to"]) if (q.get(k)) $(k).value = q.get(k);
 if (q.get("network") === "testnet") $("network").value = "testnet";
-const year = new Date().getUTCFullYear();
 if (!$("from").value) $("from").value = `${year}-01-01`;
 if (!$("to").value) $("to").value = new Date().toISOString().slice(0, 10);
 })();

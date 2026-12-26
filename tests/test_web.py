@@ -8,10 +8,11 @@ import shutil
 import subprocess
 import tempfile
 import unittest
+from datetime import datetime, timezone
 
 from test_log_gaps import NGASX, VERSION, came_and_left, saves_invocations
 
-from helpers import (ACCEPT, BUSY_CASE, COMMITTEE_CASE, CSHARP, FULL, GHOSTMARKET_CASE, HERE, ME, PAYOUT, tape,
+from helpers import (ACCEPT, BUSY_CASE, COMMITTEE_CASE, CSHARP, FULL, GHOSTMARKET_CASE, HERE, ME, PAYOUT, ZERO_CASE, tape,
                      transfers_key)
 
 from n3ledger import __version__
@@ -23,7 +24,7 @@ from n3ledger.timefind import day_range, parse_day
 
 NODE = shutil.which("node")
 WEB = os.path.join(HERE, "..", "web")
-CASES = [ACCEPT, FULL, BUSY_CASE, COMMITTEE_CASE, CSHARP, GHOSTMARKET_CASE,
+CASES = [ACCEPT, FULL, BUSY_CASE, COMMITTEE_CASE, CSHARP, GHOSTMARKET_CASE, ZERO_CASE,
          ("year-0101-1211.json", ME, "2026-01-01", "2026-12-11")]
 
 
@@ -303,6 +304,14 @@ class SameAsPython(unittest.TestCase):
                 want = py.replace("--to 2026-11-24 is before --from", "the last day 2026-11-24 is before the first day")
                 self.assertEqual(js.get("error"), want)
 
+    def test_the_page_refuses_an_address_of_another_chain(self):
+        """20 bytes in hex are a script hash to the command line; in the page they are more likely a Neo X address."""
+        for addr in (to_hash(ME), to_hash(ME)[2:], to_hash(ME).upper()):
+            with self.subTest(addr):
+                _py, js = self.both(tape(ACCEPT[0]), addr, *ACCEPT[2:])
+                self.assertEqual(js.get("error"), f"{addr} is not a Neo N3 address. Neo N3 addresses start with N. A 0x address belongs "
+                                                  "to Neo X or Ethereum, which this page does not read")
+
     def test_addresses_round_trip(self):
         hashes = ["0x" + "00" * 20, "0x" + "ff" * 20] + ["0x" + os.urandom(20).hex() for _ in range(50)]
         code = ("require(process.argv[1]);(async()=>{const o=[];for(const h of JSON.parse(process.argv[2]))"
@@ -333,6 +342,20 @@ class PageRuns(unittest.TestCase):
         self.assertEqual((out["status"], out["color"]), ("", "ok"))
         self.assertEqual(out["files"], [f"n3-ledger-{ME}-2026-11-24-2026-11-27-{k}.csv" for k in ("events", "transactions")])
         self.assertNotIn("Complete", out["verdict"])  # a token missing from the log and no longer held is not found
+
+    def test_a_full_nft_list_says_that_trying_again_does_not_help(self):
+        out = self.page(tape(ZERO_CASE[0]), *ZERO_CASE[1:])
+        self.assertEqual(out["color"], "warn")
+        self.assertIn("Every listed token adds up. One check could not be made", out["verdict"])
+        self.assertNotIn("wait a minute", out["verdict"])
+        t = tape(ZERO_CASE[0])
+        saves_invocations(t)  # a second thing that could not be checked
+        self.assertNotIn("Every listed token adds up", self.page(t, *ZERO_CASE[1:])["verdict"])
+
+    def test_last_year_fills_in_the_dates_and_takes_the_old_result_away(self):
+        out = self.page(tape(ACCEPT[0]), *ACCEPT[1:], press="last-year")
+        year = datetime.now(timezone.utc).year - 1
+        self.assertEqual(out["after"], {"from": f"{year}-01-01", "to": f"{year}-12-31", "shown": False})
 
     def test_a_node_whose_log_can_miss_transfers(self):
         t = tape(ACCEPT[0])
@@ -452,8 +475,9 @@ class PageRuns(unittest.TestCase):
 
     def test_no_events_says_what_to_look_at(self):
         rec = RecordingRpc(QuietChain())
-        build(rec, "0x" + "12" * 20, "2026-12-01", "2026-12-02")
-        out = self.page(rec.tape, "0x" + "12" * 20, "2026-12-01", "2026-12-02")
+        quiet = to_address("0x" + "12" * 20)
+        build(rec, quiet, "2026-12-01", "2026-12-02")
+        out = self.page(rec.tape, quiet, "2026-12-01", "2026-12-02")
         self.assertEqual(out["events"], "No events were found in these dates. If you expected some, check the address, the dates and the network.")
 
     def test_bad_input_says_what_to_correct(self):

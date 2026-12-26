@@ -26,6 +26,7 @@ COMMITTEE = "NhUHywGfUYevMjtbpRDDgGBgkwzYiGD9W9"  # committee member: block-leve
 ACCEPT = ("accept-1124-1127.json", ME, "2026-11-24", "2026-11-27")
 FULL = ("full-0701-1202.json", ME, "2026-07-01", "2026-12-02")
 BUSY_CASE = ("busy-1202-0000.json", BUSY, "2026-12-02T00:00Z", "2026-12-02T00:15Z")
+ZERO_CASE = ("zero-20241012.json", "NM6WK4xbVWGYCjzEUxLmQeJVVoKpzaqBxb", "2024-10-12", "2024-10-12")  # 0 bNEO in, fee paid
 COMMITTEE_CASE = ("committee-1201-0000.json", COMMITTEE, "2026-12-01T00:00Z", "2026-12-01T01:00Z")
 CSHARP = ("csharp-1124-1127.json", ME, "2026-11-24", "2026-11-27")
 

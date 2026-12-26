@@ -10,6 +10,7 @@ import unittest
 from helpers import ACCEPT, CSHARP, FIX, FULL, ME, PAYOUT, RECEIPT, run_cli, tape, transfers_key
 
 from n3ledger import __version__
+from n3ledger.codec import to_hash
 
 
 def export(case, *extra):
@@ -35,6 +36,14 @@ class CliTests(unittest.TestCase):
                      "balances reconcile"):
             self.assertIn(line, out)
         self.assertEqual(out.count("-121 NEO"), 2)
+
+    def test_a_script_hash_says_which_account_it_was_read_as(self):
+        name, addr, start, end = ACCEPT
+        note = f"was read as a script hash: this is the history of the Neo N3 account {addr}"
+        for given, said in ((to_hash(addr), True), (addr, False), (f" {addr} ", False)):
+            code, out, err = run_cli("export", given, "--from", start, "--to", end, "--replay", os.path.join(FIX, name), "-q")
+            self.assertEqual((code, note in err), (0, said), err)
+            self.assertIn(f"n3-ledger {addr}", out)
 
     def test_csv(self):
         code, _out, _err = export(ACCEPT, "--csv", self.path("a.csv"))

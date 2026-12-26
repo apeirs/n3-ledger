@@ -6,11 +6,11 @@ import os
 import tempfile
 import unittest
 
-from helpers import ACCEPT, BUSY_CASE, CLAIM, COMMITTEE_CASE, FIX, FULL, ME, PAYOUT, RECEIPT, VOTE, replay, run_cli
+from helpers import ACCEPT, BUSY_CASE, CLAIM, COMMITTEE_CASE, FIX, FULL, ME, PAYOUT, RECEIPT, VOTE, ZERO_CASE, replay, run_cli
 
 from n3ledger.ledger import GAS, NEO, Ledger, Row, build, events
 
-CASES = (ACCEPT, FULL, BUSY_CASE, COMMITTEE_CASE)
+CASES = (ACCEPT, FULL, BUSY_CASE, COMMITTEE_CASE, ZERO_CASE)
 
 
 def run(case):
@@ -60,6 +60,14 @@ class EventTests(unittest.TestCase):
             for e in events(led):
                 if e.event not in ("VOTE", "FEE"):
                     self.assertNotEqual(e.amount, 0, (name, e))
+
+    def test_a_transfer_of_0_tokens_is_no_line_but_its_fee_stays(self):
+        self.assertEqual(lines(self.leds[ZERO_CASE[0]], "0x482593e6"), [("RECEIVED", 428096402, GAS, 3091148)])
+        led = run(ZERO_CASE)
+        row = next(r for r in led.rows if r.txid.startswith("0x482593e6"))
+        self.assertIn(0, [leg[1] for leg in row.legs])  # still in the transaction's row
+        row.legs = [leg for leg in row.legs if leg[1] == 0]  # nothing else moved
+        self.assertEqual(lines(led, "0x482593e6"), [("FEE", 0, None, 3091148)])
 
     def test_events_reconcile_like_rows(self):
         """Every amount and every fee of the rows appears exactly once in the events."""

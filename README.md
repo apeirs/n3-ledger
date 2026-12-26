@@ -16,7 +16,8 @@ n3-ledger export NiD9ny9tc3e7BQMtbwexKbGK7caxMQ7v3p --from 2026-01-01 --to 2026-
 
 If `pip` refuses with `externally-managed-environment` (Debian, Arch, Homebrew), use `pipx install` with the same address.
 
-No Python? The [browser version](#in-the-browser) writes the same two CSV files.
+No Python? Open https://apeirs.github.io/n3-ledger/, enter an address and dates, download the CSV
+([more](#in-the-browser)).
 
 Public RPC only. No keys, no indexer, no dependencies beyond the Python standard library (3.10+).
 
@@ -25,10 +26,11 @@ not as a replacement for Neon Wallet or an explorer.
 
 ## In the browser
 
-`web/` is the same ledger as a static page: enter an address and dates, read the totals and events, download the CSV.
+https://apeirs.github.io/n3-ledger/ is the same ledger as a static page (the files in `web/`): enter an address and
+dates, read the totals and events, download the CSV.
 The browser asks public nodes directly: COZ's for MainNet, NSPCC's for TestNet. There is no server in between, no
 wallet connection and no third-party code, and the page's content security policy lets it connect to those nodes only.
-To run it, in a clone of this repository:
+To run your own copy, in a clone of this repository:
 
 ```
 python3 -m http.server --directory web 8000    # then open http://localhost:8000
@@ -48,7 +50,8 @@ python3 -m http.server --directory web 8000    # then open http://localhost:8000
   transfers of a listed token that cancel out. The page says so beside its checks.
 - A token chooses its own symbol, so symbols are shown as plain text, and one that starts like a spreadsheet formula
   gets a leading apostrophe in the CSV (also in the Python tool).
-- Not in the page: `--json` and `--compare`. A year of a normal account takes about 10 seconds on MainNet. For accounts
+- Not in the page: `--json`, `--compare` and script hashes (`0x…`): there, a 0x address is more likely one of Neo X or
+  Ethereum. The command line reads one as a script hash and prints which N address that is. A year of a normal account takes about 10 seconds on MainNet. For accounts
   with thousands of transactions use the command line.
 
 ## Why
@@ -85,7 +88,7 @@ n3-ledger NiD9ny9tc3e7BQMtbwexKbGK7caxMQ7v3p  2026-11-24 00:00:00Z .. 2026-11-27
                                                                 -10 NEO   NQ6D7uurJ7nrK4NSzV4A4iyezeCUtwQmqf
 
   fees paid by this account 0.01124309 GAS, GAS claimed 0.00517541
-  [ok  ] fees: 1 fee burn(s) matched to 1 own transaction(s), sysfee + netfee exact
+  [ok  ] fees: exact fee found for each of the transactions sent by this account (1)
   [ok  ] balance NEO: opening 1 + 1436 = closing 1437
   [ok  ] balance GAS: opening 27.33331395 - 0.00606768 = closing 27.32724627
   [ok  ] other tokens: 1 more held today, none found to have moved in these dates; ignored 2 that claim a balance even for an account nobody has, as fake tokens do: 0x53186ae99546421509079d44a5383ed26e3bca44, 0xb249c1c038545a9e9d223f54accd85e457e4909e
@@ -107,7 +110,7 @@ Claims and votes, from the same account in July:
   11,772,529  2026-07-23 23:05:18Z  0x24400b8429…aee4  vote         0  +0.00003304  -0.00138191  self       vote for 02946248f71bdf14933e6735da9867e81cc9eea0b5895329aa7f71e7745cf40659
   11,790,348  2026-07-24 14:34:23Z  0xe716e7e927…4cf7  transfer  -431  +0.71280283  -0.00689019  self       NXnGZLm1VzhioucDhx883jFPTn38biNEjW +2
   ...
-  [ok  ] fees: 3 fee burn(s) matched to 3 own transaction(s), sysfee + netfee exact
+  [ok  ] fees: exact fee found for each of the transactions sent by this account (3)
   [ok  ] balance NEO: opening 1502 - 431 = closing 1071
   [ok  ] balance GAS: opening 1.04394716 + 0.77978642 = closing 1.82373358
   [ok  ] other tokens: 2 more held today, none found to have moved in these dates; ignored 1 that claim a balance even for an account nobody has, as fake tokens do: 0xb249c1c038545a9e9d223f54accd85e457e4909e
@@ -142,7 +145,8 @@ One row per transaction, one column per token that moved. Amounts are exact deci
 
 The same ledger, one line per event instead of one row per transaction, in the layout a user asked for in
 [CityOfZion/neon-wallet-desktop#451](https://github.com/CityOfZion/neon-wallet-desktop/issues/451): an explicit
-event name, From and To, no 0-token lines, and the fee listed once, only when this account paid it.
+event name, From and To, no 0-token lines (a transfer of 0 tokens is left out, its fee is kept), and the fee listed
+once, only when this account paid it.
 
 ```
 $ n3-ledger export NiD9ny9tc3e7BQMtbwexKbGK7caxMQ7v3p --from 2026-07-23 --to 2026-07-24 -q --events events.csv
@@ -202,7 +206,7 @@ n3-ledger NiD9ny9tc3e7BQMtbwexKbGK7caxMQ7v3p  2026-01-01 00:00:00Z .. 2026-12-11
          block  time (UTC)            txid                                                                asset      chain  export
     13,839,237  2026-10-06 23:05:36Z  0x4c54c75efad0aef3bd972748709bf4cc256e2891badc397ca1027a30ff1bd0b8  ngasx.com   +330       0  differs
   the export shows a network + system fee on 53 line(s); this account paid 0.07752984 GAS of it, once per transaction; 5 transaction(s) (0.3159294 GAS) were paid by their sender, not by this account
-  [ok  ] fees: 13 fee burn(s) matched to 13 own transaction(s), sysfee + netfee exact
+  [ok  ] fees: exact fee found for each of the transactions sent by this account (13)
   [ok  ] balance NEO: opening 0 + 947 = closing 947
   [ok  ] balance GAS: opening 0 + 27.94856135 = closing 27.94856135
   [ok  ] balance ngasx.com: opening 0 + 330 = closing 330
@@ -249,7 +253,7 @@ n3-ledger Ndr9zZP9R2bzHN62skQMEpQufLYuGXBucV  2024-10-14 00:00:00Z .. 2024-10-21
                                                                 +1 GHOST NM6WK4xbVWGYCjzEUxLmQeJVVoKpzaqBxb #a625
                                                                 +1 GHOST NM6WK4xbVWGYCjzEUxLmQeJVVoKpzaqBxb #a525
   ...
-  [ok  ] fees: 0 fee burn(s) matched to 0 own transaction(s), sysfee + netfee exact
+  [ok  ] fees: exact fee found for each of the transactions sent by this account (0)
   [ok  ] balance NEO: opening 0 + 0 = closing 0
   [ok  ] balance GAS: opening 121.0132742 + 0 = closing 121.0132742
   [ok  ] balance GHOST: opening 1772 + 9 = closing 1781
@@ -375,7 +379,7 @@ Run on mainnet on 2026-12-12, same account and dates (`NiD9ny9t…`, 2026-11-24.
 |---|---|---|---|
 | block range | `getblockcount`, `getblockhash`, `getblockheader` | works | works |
 | transfer log | `getnep17transfers`, `getnep11transfers` (with a page number) | works | works below 1,000 entries per 30-day window; above that it ignores the page and the run stops: `the node ignores the page parameter …` (busy account `NdJbpKzs…`, 2026-12-01..02, exit 2) |
-| fees | fee burns in the transfer log, `getblock` | works (`1 fee burn(s) matched`) | `[FAIL] fees`: the TokensTracker log has no fee burns, so the run says so instead of exporting wrong fees (exit 1) |
+| fees | fee burns in the transfer log, `getblock` | works (`exact fee found …`) | `[FAIL] fees`: the TokensTracker log has no fee burns, so the run says so instead of exporting wrong fees (exit 1) |
 | fee payer, votes, faults | `getrawtransaction`, `getapplicationlog` | works | works |
 | balance check | `invokefunctionhistoric balanceOf` (and `ownerOf` for NFTs) | works (`balances reconcile`) | `[skip] … this node has no invokefunctionhistoric, which only NeoGo serves` (0.3.0 printed the node's stack trace) |
 
