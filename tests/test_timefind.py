@@ -1,6 +1,6 @@
 import unittest
 
-from n3ledger.timefind import DAY_MS, block_span, day_range, parse_day, windows
+from n3ledger.timefind import DAY_MS, block_span, day_range, parse_day, when, windows
 
 
 class TimeTests(unittest.TestCase):
@@ -25,6 +25,10 @@ class TimeTests(unittest.TestCase):
             day_range("2026-11-28", "2026-11-27")
         with self.assertRaises(ValueError):
             parse_day("24.11.2026")
+
+    def test_dates_far_from_today(self):  # someone who wants everything; Windows' own clock functions refuse these
+        lo, hi = day_range("1960-01-01", "9999-12-31")
+        self.assertEqual((when(lo), when(hi)), ("1960-01-01 00:00:00Z", "9999-12-31 23:59:59Z"))
 
     def test_windows_are_disjoint_and_cover_the_range(self):
         lo, hi = day_range("2025-01-01", "2025-12-31")

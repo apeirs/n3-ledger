@@ -3,13 +3,14 @@
 from __future__ import annotations
 
 import re
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from .rpc import RpcError
 
 FANOUT = 32  # headers per round: ~5 rounds for 15M blocks
 DAY_MS = 86_400_000
+EPOCH = datetime(1970, 1, 1, tzinfo=timezone.utc)
 
 
 def parse_day(s: str) -> int:
@@ -43,7 +44,8 @@ def day_range(start: str, end: str) -> tuple[int, int]:
 
 
 def when(ms: int) -> str:
-    return datetime.fromtimestamp(ms / 1000, tz=timezone.utc).strftime("%Y-%m-%d %H:%M:%SZ")
+    # not fromtimestamp(): on Windows it refuses years before 1970 and after 3000
+    return (EPOCH + timedelta(milliseconds=ms)).strftime("%Y-%m-%d %H:%M:%SZ")
 
 
 def _times(rpc: Any, heights: list[int]) -> dict[int, int]:
