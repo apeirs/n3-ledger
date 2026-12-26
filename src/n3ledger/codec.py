@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import string
 from typing import Any
 
 ADDRESS_VERSION = 0x35  # Neo N3 mainnet and testnet
@@ -26,7 +27,7 @@ def _b58decode(s: str) -> bytes:
     for ch in s:
         i = _B58.find(ch)
         if i < 0:
-            raise ValueError(f"invalid base58 character {ch!r}")
+            raise ValueError(f"not a valid Neo N3 address: {s} (the character '{ch}' is never used in one)")
         n = n * 58 + i
     body = n.to_bytes((n.bit_length() + 7) // 8, "big") if n else b""
     pad = len(s) - len(s.lstrip("1"))
@@ -69,12 +70,11 @@ def to_hash(ref: str) -> str:
     if ref.startswith("N") and len(ref) == 34:
         return le_to_hash(address_to_le(ref))
     h = ref[2:] if ref.lower().startswith("0x") else ref
-    if len(h) == 40:
-        bytes.fromhex(h)
+    if len(h) == 40 and set(h) <= set(string.hexdigits):
         return "0x" + h.lower()
     if ref.startswith("A") and len(ref) == 34:
         raise ValueError(f"{ref} looks like a Neo Legacy address; this reads Neo N3 accounts, whose addresses start with N")
-    raise ValueError(f"not a script hash or address: {ref}")
+    raise ValueError(f"not a script hash or address: {ref} (a Neo N3 address starts with N and has 34 characters)")
 
 
 def to_address(ref: str) -> str:

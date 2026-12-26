@@ -294,12 +294,14 @@ class SameAsPython(unittest.TestCase):
     def test_bad_input_is_refused_like_python(self):
         t = tape(ACCEPT[0])
         for addr, a, b in ((ME[:-1] + "q", "2026-11-24", "2026-11-27"), ("", "2026-11-24", "2026-11-27"),
-                           ("N" + "0" * 33, "2026-11-24", "2026-11-27"), (ME, "2026-02-30", "2026-11-27"),
+                           ("N" + "0" * 33, "2026-11-24", "2026-11-27"), ("N" + "'" * 33, "2026-11-24", "2026-11-27"),
+                           (ME + "x", "2026-11-24", "2026-11-27"), ("z" * 40, "2026-11-24", "2026-11-27"),
+                           ("ab " * 12 + "abab", "2026-11-24", "2026-11-27"), (ME, "2026-02-30", "2026-11-27"),
                            (ME, "2026-11-27", "2026-11-24"), (ME, "", "2026-11-24")):
             with self.subTest((addr, a, b)):
                 py, js = self.both(t, addr, a, b)
-                self.assertIsInstance(py, str)
-                self.assertIn("error", js)
+                want = py.replace("--to 2026-11-24 is before --from", "the last day 2026-11-24 is before the first day")
+                self.assertEqual(js.get("error"), want)
 
     def test_addresses_round_trip(self):
         hashes = ["0x" + "00" * 20, "0x" + "ff" * 20] + ["0x" + os.urandom(20).hex() for _ in range(50)]
@@ -435,8 +437,29 @@ class PageRuns(unittest.TestCase):
                     if not out["shown"]:
                         self.assertIn("no files were made", out["status"])
 
+    def test_nodes_that_refuse_the_browser_leave_a_way_out(self):
+        """A node without CORS looks like no connection at all, and waiting does not help."""
+        out = self.page(tape(ACCEPT[0]), *ACCEPT[1:], fail="offline")
+        self.assertIn("If it keeps failing, use the command-line version", out["status"])
+        self.assertEqual(out["focus"], "run")  # the keyboard stays where it was, to try again
+
+    def test_a_node_without_an_answer_is_named_while_the_next_one_is_asked(self):
+        out = self.page(tape(ACCEPT[0]), *ACCEPT[1:], dead="mainnet1.neo.coz.io")
+        self.assertEqual((out["color"], out["status"], out["focus"]), ("ok", "", "what"))
+        self.assertIn("finding the first and last block of these dates … (mainnet1.neo.coz.io gave no answer, asking mainnet2.neo.coz.io)",
+                      out["said"])
+        self.assertEqual(sum("no answer" in s for s in out["said"]), 1)  # the node that answered is kept
+
+    def test_no_events_says_what_to_look_at(self):
+        rec = RecordingRpc(QuietChain())
+        build(rec, "0x" + "12" * 20, "2026-12-01", "2026-12-02")
+        out = self.page(rec.tape, "0x" + "12" * 20, "2026-12-01", "2026-12-02")
+        self.assertEqual(out["events"], "No events were found in these dates. If you expected some, check the address, the dates and the network.")
+
     def test_bad_input_says_what_to_correct(self):
         for addr, a, b, why in (("AVVn2ZNRxVbUwGAoSVxMDQDkFdFvhkdWoL", *ACCEPT[2:], "Neo Legacy"), ("hello", *ACCEPT[2:], "hello"),
+                                (ME[:-1] + "0", *ACCEPT[2:], f"not a valid Neo N3 address: {ME[:-1]}0 (the character '0' is never used in one)"),
+                                ("N" + ME, *ACCEPT[2:], "starts with N and has 34 characters"),
                                 (ME[:-1] + "q", *ACCEPT[2:], "not a valid"), (ME, "2026-11-27", "2026-11-24", "before the first day")):
             with self.subTest(addr=addr, a=a):
                 out = self.page(tape(ACCEPT[0]), addr, a, b)

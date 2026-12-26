@@ -48,7 +48,7 @@ function show(led) {
       (t[k] === null || t[k] === undefined ? "not known" : (k === "claimed" || k === "fees") && t.asset.hash !== L.GAS ? "" : t.asset.fmt(t[k]))), short(t.asset.hash)]),
     [1, 2, 3, 4, 5, 6]);
   const ev = L.events(led);
-  $("shown").textContent = led.firstBlock === null ? "" : ev.length === 0 ? "No events were found in these dates."
+  $("shown").textContent = led.firstBlock === null ? "" : ev.length === 0 ? "No events were found in these dates. If you expected some, check the address, the dates and the network."
     : ev.length > MAX_SHOWN ? `The first ${MAX_SHOWN} of ${L.thousands(ev.length)} are shown; the files have all of them.` : "";
   table($("events"), ["Time (UTC)", "Event", "Amount", "Token", "Fee paid (GAS)", "From", "To", "Transaction", "Notes"],
     ev.slice(0, MAX_SHOWN).map((e) => {
@@ -89,12 +89,14 @@ $("form").addEventListener("submit", async (e) => {
   $("result").hidden = true;
   $("run").disabled = true;
   status.className = "";
+  let step = "", trouble = "";
+  const say = () => {
+    if (mine !== run) throw new Error("stopped");
+    status.textContent = `${step} …${trouble && ` (${trouble})`}`;
+  };
   try {
-    const rpc = new L.Rpc(L.NETWORKS[network]);
-    const led = await L.build(rpc, $("address").value, from, to, (m) => {
-      if (mine !== run) throw new Error("stopped");
-      status.textContent = m + " …";
-    });
+    const rpc = new L.Rpc(L.NETWORKS[network], { notice: (m) => { trouble = m; say(); } });
+    const led = await L.build(rpc, $("address").value, from, to, (m) => { step = m; trouble = ""; say(); });
     if (mine !== run) return;
     current = { led, from, to, network };
     status.textContent = "";
@@ -104,8 +106,12 @@ $("form").addEventListener("submit", async (e) => {
     status.className = "bad";
     status.textContent = exc instanceof L.InputError ? `Could not build the history: ${exc.message}. Correct it and press “Get history” again.`
       : "Could not build the history, so no files were made: the Neo nodes gave no usable answer. Check your internet connection, " +
-        `wait a minute and press “Get history” again. Details: ${exc.message}`;
-  } finally { if (mine === run) $("run").disabled = false; }
+        "wait a minute and press “Get history” again. If it keeps failing, use the command-line version (link below). " +
+        `Details: ${exc.message}`;
+  } finally {
+    if (mine === run) $("run").disabled = false;
+    if (mine === run && document.activeElement === document.body) $("run").focus({ preventScroll: true }); // a disabled button loses the focus
+  }
 });
 
 // A result belongs to the form it came from: changing the form takes the old one away and stops a run.

@@ -57,7 +57,7 @@ async function toHash(ref) { // N… address or 40 hex digits -> '0x…' (big-en
     let n = 0n;
     for (const ch of ref) {
       const i = B58.indexOf(ch);
-      if (i < 0) throw new InputError(`invalid base58 character '${ch}'`);
+      if (i < 0) throw new InputError(`not a valid Neo N3 address: ${ref} (the character '${ch}' is never used in one)`);
       n = n * 58n + BigInt(i);
     }
     const raw = unhex(n.toString(16).padStart(50, "0"));
@@ -69,7 +69,7 @@ async function toHash(ref) { // N… address or 40 hex digits -> '0x…' (big-en
   if (/^[0-9a-f]{40}$/i.test(h)) return "0x" + h.toLowerCase();
   if (ref.startsWith("A") && ref.length === 34)
     throw new InputError(`${ref} looks like a Neo Legacy address; this reads Neo N3 accounts, whose addresses start with N`);
-  throw new InputError(`not a script hash or address: ${ref}`);
+  throw new InputError(`not a script hash or address: ${ref} (a Neo N3 address starts with N and has 34 characters)`);
 }
 
 function stackValue(item) {
@@ -154,8 +154,8 @@ async function blockSpan(rpc, loMs, hiMs) {
 
 // -- JSON-RPC -------------------------------------------------------------------------------
 class Rpc {
-  constructor(urls, { timeout = 30000, retries = 3 } = {}) {
-    Object.assign(this, { urls, timeout, retries, preferred: 0, logUrls: new Set() }); // logUrls: whose transfer log was read
+  constructor(urls, { timeout = 30000, retries = 3, notice = () => {} } = {}) { // notice: told of a node without an answer, "" later
+    Object.assign(this, { urls, timeout, retries, notice, preferred: 0, logUrls: new Set() }); // logUrls: whose transfer log was read
   }
 
   async post(body) {
@@ -176,9 +176,13 @@ class Rpc {
           }
           const out = await r.json();
           this.preferred = at;
+          if (last) this.notice("");
           if (readsLog) this.logUrls.add(this.urls[at]);
           return out;
         } catch (exc) { last = exc; }
+        const next = this.urls[(at + 1) % this.urls.length];
+        this.notice(`${new URL(this.urls[at]).hostname} gave no answer, ` +
+          (next === this.urls[at] ? "asking it again" : `asking ${new URL(next).hostname}`));
       }
       if (serverErrors === this.urls.length) break; // every node failed on this exact request
       if (attempt + 1 < this.retries) await new Promise((ok) => setTimeout(ok, Math.min(2 ** attempt, 8) * 1000));
