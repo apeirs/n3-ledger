@@ -131,8 +131,17 @@ Claims and votes, from the same account in July:
 The vote moved no token, so a transfer list cannot show it. `n3-ledger` finds it through its fee burn and names
 the candidate from NEO's `Vote` event.
 
-Bigger accounts work the same way: a month of an account that sends many transactions (8,153 transfer-log
-entries, 2,331 own transactions, several in one block) reconciles in about 90 seconds on the public COZ nodes.
+Bigger accounts work the same way. These 32 days of an account that sends many transactions (8,153 transfer-log
+entries, 2,331 own transactions, several in one block) reconcile in 1 to 2 minutes on the public COZ nodes:
+
+```
+$ n3-ledger export NdJbpKzsxT3UtHDDQnfgMWemsvuh7Tj64J --from 2026-11-01 --to 2026-12-02 --csv ledger.csv
+  blocks 14,522,090 .. 15,398,900, 3824 row(s) from 8153 transfer-log entries
+  ...
+  [ok  ] fees: 2313 fee burn(s) matched to 2331 own transaction(s), sysfee + netfee exact
+  [ok  ] balance NEO: opening 0 + 661742 = closing 661742
+  [ok  ] balance GAS: opening 0 + 794733.43499131 = closing 794733.43499131
+```
 
 ### CSV
 
