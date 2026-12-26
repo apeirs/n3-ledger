@@ -217,6 +217,8 @@ def print_comparison(cmp: Comparison, out: Any = None) -> None:
 def print_ledger(led: Ledger, out: Any = None, cmp: Comparison | None = None) -> None:
     out = out or sys.stdout
     p = lambda s="": print(s, file=out)  # noqa: E731
+    # Windows writes cp1252 to a file or pipe, and PowerShell reads it with another code page
+    dots = "…" if (getattr(out, "encoding", None) or "utf-8").lower().startswith("utf") else ".."
     p(f"n3-ledger {led.address}  {when(led.lo_ms)} .. {when(led.hi_ms)}")
     if led.first_block is None:
         p("  no blocks in this range")
@@ -235,7 +237,7 @@ def print_ledger(led: Ledger, out: Any = None, cmp: Comparison | None = None) ->
             if len(r.counterparties) > 1:
                 party += f" +{len(r.counterparties) - 1}"
             party = "  ".join(x for x in (party, "; ".join(r.notes)) if x)
-            table.append([f"{r.block:,}", when(r.time), r.txid[:12] + "…" + r.txid[-4:], r.kind]
+            table.append([f"{r.block:,}", when(r.time), r.txid[:12] + dots + r.txid[-4:], r.kind]
                          + [_signed(led.assets[h].fmt(r.deltas.get(h, 0))) for h in moved]
                          + [_signed(_gas(r.claimed)), _gas(-r.fee) if r.fee else "0", _payer(r, led), party])
         widths = [max(len(str(x)) for x in col) for col in zip(heads, *table)]
@@ -345,7 +347,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--version", action="version", version=f"n3-ledger {__version__}")
     sub = ap.add_subparsers(dest="cmd", required=True)
     ex = sub.add_parser("export", help="one row per transaction for an account and date range")
-    ex.add_argument("address", help="N… address or 0x script hash")
+    ex.add_argument("address", help="N... address or 0x script hash")
     ex.add_argument("--from", dest="start", required=True, help="first day, YYYY-MM-DD (UTC)")
     ex.add_argument("--to", dest="end", required=True, help="last day, YYYY-MM-DD (UTC, inclusive)")
     ex.add_argument("--csv", help="write rows to this CSV file; when a check failed or was not made, "

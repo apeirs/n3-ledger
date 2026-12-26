@@ -133,7 +133,8 @@ class CliTests(unittest.TestCase):
                 self.assertTrue(fh.read().startswith(n + ": "))
 
     def test_a_symbol_that_the_output_cannot_show(self):
-        """Output sent to a file or a pipe on Windows is cp1252, and a token chooses its own symbol."""
+        """Output sent to a file or a pipe on Windows is cp1252, and a token chooses its own symbol. PowerShell reads
+        it with another code page, so nothing in it may be outside ASCII."""
         t = tape(FULL[0])
         t['["invokefunction",["0x90591dbfddd3c5a8e8fd0b5c8eb4a904e13a4c32","symbol",[]]]']["stack"][0]["value"] = \
             base64.b64encode("猫".encode()).decode()
@@ -143,7 +144,14 @@ class CliTests(unittest.TestCase):
         res = subprocess.run([sys.executable, "-m", "n3ledger", "export", ME, "--from", FULL[2], "--to", FULL[3], "--replay",
                               self.path("t.json"), "-q"], capture_output=True, env=env, timeout=60)
         self.assertEqual(res.returncode, 0, res.stderr)
-        self.assertIn(b"balances reconcile", res.stdout)
+        self.assertIn("balances reconcile", res.stdout.decode("ascii"))
+        self.assertIn(b"  0xe716e7e927..4cf7  ", res.stdout)
+
+    def test_help_on_an_output_with_few_characters(self):
+        env = dict(os.environ, PYTHONIOENCODING="latin-1", PYTHONPATH=os.path.join(FIX, "..", "..", "src"))
+        res = subprocess.run([sys.executable, "-m", "n3ledger", "export", "--help"], capture_output=True, env=env, timeout=60)
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertIn("0x script hash", res.stdout.decode("ascii"))
 
     def test_version(self):
         with self.assertRaises(SystemExit):
